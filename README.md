@@ -2,7 +2,7 @@
 
 An interactive explanation of Arthur Appel's 1967 paper, *The Notion of Quantitative Invisibility and the Machine Rendering of Solids*.
 
-Explore the island, use the Visibility Lab to inspect a line behind opaque solids, or follow the Paper section's three explanatory scenes. The game, scene geometry, diagrams, and interface use Flutter `Canvas` through `CustomPainter`, with no 3D engine or 3D package.
+Explore the island, use the Visibility Lab to inspect a line behind opaque solids, or follow the Paper section's three explanatory scenes. The game, scene geometry, diagrams, and interface use Flutter `Canvas` through `CustomPainter`.
 
 ## Play
 
@@ -31,19 +31,6 @@ The demo's visible-only and QI-color views use contour propagation over planar f
 - [Original paper scan hosted by Ohio State](https://ohiostate.pressbooks.pub/app/uploads/sites/45/2017/09/appel-hidden.pdf)
 - [Original-paper transcription](https://content-animation.org.uk/htmls/appel.htm)
 
-All game characters and geometry are original procedural artwork. This project is not affiliated with Nintendo or Epic Games.
-
-## License and third-party material
-
-The project code and original artwork are licensed under the [MIT License](LICENSE).
-The bundled Roboto fonts retain their separate Apache 2.0 license; see
-[third-party notices](THIRD_PARTY_NOTICES.md). Flutter and development dependencies
-retain their respective licenses and are installed through the package manager.
-
-This repository contains an implementation and original explanatory scenes, not
-a copy, scan, transcription, or extracted figures from Appel's paper. The paper
-links above point to external sources. No Nintendo or Epic game assets are included.
-
 ## Develop and verify
 
 Install a stable Flutter SDK with web support, then run:
@@ -67,11 +54,11 @@ python3 tool/prepare_web.py
 flutter build web --wasm --release --csp --no-web-resources-cdn --target lib/main.dart
 ```
 
-Serve `build/web` through an HTTP server to preview the production build. Development records in `audit/`, `REVIEW.md`, and `paper-notes.md` stay local and are not part of the published site.
+Serve `build/web` through an HTTP server to preview the production build.
 
 ## Firebase Hosting
 
-The configured project is `invisible-world-20261219`. Firebase Hosting serves the static Flutter bundle from `build/web`; there is no database, sign-in flow, or Firebase client SDK dependency. Deployment requires Firebase CLI access to this project.
+The configured project is `invisible-world-20261219`. Firebase Hosting serves the static Flutter bundle from `build/web`. Deployment requires Firebase CLI access to this project.
 
 ```sh
 firebase login
@@ -80,6 +67,8 @@ flutter build web --wasm --release --csp --no-web-resources-cdn --target lib/mai
 firebase deploy --only hosting --project invisible-world-20261219
 ```
 
-The deployment target is [invisible-world-20261219.web.app](https://invisible-world-20261219.web.app). The [Paper section](https://invisible-world-20261219.web.app/?tab=paper) opens directly from a shared link. Retired audit and source URLs redirect there.
+The deployment target is [invisible-world-20261219.web.app](https://invisible-world-20261219.web.app). The [Paper section](https://invisible-world-20261219.web.app/?tab=paper) opens directly from a shared link.
 
-`firebase.json` includes browser security headers, SPA routing, and revalidation for application assets. `tool/prepare_web.py` removes obsolete audit/source artifacts from both web inputs and prior builds; Hosting also excludes those paths. The build uses same-origin framework assets and bundled fonts.
+## License
+
+[MIT](LICENSE). Roboto fonts are licensed under Apache 2.0; see [third-party notices](THIRD_PARTY_NOTICES.md).
