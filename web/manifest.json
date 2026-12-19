@@ -1,0 +1,21 @@
+{
+  "name": "Invisible World — Quantitative invisibility",
+  "short_name": "Invisible World",
+  "id": "/",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#101d2c",
+  "theme_color": "#101d2c",
+  "description": "An interactive explanation of Arthur Appel's 1967 quantitative invisibility paper.",
+  "orientation": "any",
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
