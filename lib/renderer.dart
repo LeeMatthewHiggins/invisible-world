@@ -2,12 +2,14 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'geometry.dart';
 import 'material_geometry.dart';
+import 'shading/face_order.dart';
 import 'visibility/quantitative_visibility.dart';
 import 'visibility/topology.dart';
 
 export 'visibility/quantitative_visibility.dart';
 
 class CanvasRenderer {
+  final _shadedOrdering = ShadedFaceOrdering();
   static const visibleColor = Color(0xff72f4d0);
   static const onceHiddenColor = Color(0xffff997e);
   static const twiceHiddenColor = Color(0xffb29dff);
@@ -38,7 +40,7 @@ class CanvasRenderer {
     ];
     canvas.save();
     canvas.clipRect(viewport);
-    final projected = <_ProjectedFace>[];
+    final projected = <Face3>[];
     final eye = camera.position;
     final forward = camera.forward;
     final right = camera.right;
@@ -62,32 +64,41 @@ class CanvasRenderer {
       final points = vertices.map(project).toList();
       final bounds = _bounds(points);
       if (!bounds.overlaps(viewport)) continue;
-      final data = _ProjectedFace(face, points, bounds, [
-        for (final hole in face.holes)
-          if (_clipNear(hole.map(view).toList()) case final clipped
-              when clipped.length >= 3)
-            clipped.map(project).toList(),
-      ], vertices.fold<double>(0, (v, p) => v + p.z) / vertices.length);
-      projected.add(data);
+      projected.add(face);
     }
 
     if (mode == RenderMode.shaded) {
-      final ordered = _painterOrder(projected, eye);
+      final ordered = _shadedOrdering.order(projected, eye);
+      Path projectLoops(List<List<V3>> loops) {
+        final path = Path()..fillType = PathFillType.evenOdd;
+        for (final loop in loops) {
+          final clipped = _clipNear(loop.map(view).toList());
+          if (clipped.length >= 3) {
+            path.addPolygon(clipped.map(project).toList(), true);
+          }
+        }
+        return path;
+      }
+
+      final sourcePaths = <Face3, Path>{};
       final light = const V3(-0.45, 0.85, 0.6).normalized;
       final paint = Paint()..isAntiAlias = true;
       for (final face in ordered) {
-        final path = Path()
-          ..fillType = PathFillType.evenOdd
-          ..addPolygon(face.points, true);
-        for (final hole in face.holes) {
-          path.addPolygon(hole, true);
-        }
-        var normal = face.face.normal;
-        if (normal.dot(eye - face.face.center) < 0) normal = normal * -1;
-        final brightness = face.face.unlit
+        final path = sourcePaths.putIfAbsent(
+          face.source,
+          () => projectLoops(face.source.boundaries),
+        );
+        canvas.save();
+        // Split boundaries are mathematical partitions, not material edges.
+        // A hard clip avoids alpha seams between pieces of the same surface;
+        // only the original face path receives the antialiased fill/stroke.
+        canvas.clipPath(projectLoops(face.loops), doAntiAlias: false);
+        var normal = face.source.normal;
+        if (normal.dot(eye - face.source.center) < 0) normal = normal * -1;
+        final brightness = face.source.unlit
             ? 1.0
             : 0.71 + math.max(0, normal.dot(light)) * 0.34;
-        final base = face.face.color;
+        final base = face.source.color;
         paint.color = Color.from(
           alpha: base.a,
           red: (base.r * brightness).clamp(0.0, 1.0),
@@ -101,6 +112,7 @@ class CanvasRenderer {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 0.45;
         canvas.drawPath(path, paint);
+        canvas.restore();
       }
       canvas.restore();
       return RenderStats(faces: projected.length);
@@ -203,117 +215,6 @@ class CanvasRenderer {
     );
   }
 
-  /// Keep the far-to-near preference, but enforce geometric ordering whenever
-  /// a separating face plane proves one overlapping polygon is behind another.
-  /// This fixes wall decals without an arbitrary "draw decorations last" rule.
-  /// Cyclic/interpenetrating polygons still require polygon splitting for a
-  /// general solution; ambiguous pairs retain their mean-depth preference.
-  static List<_ProjectedFace> _painterOrder(
-    List<_ProjectedFace> faces,
-    V3 eye,
-  ) {
-    faces.sort((a, b) => b.depth.compareTo(a.depth));
-    final count = faces.length;
-    if (count < 2) return faces;
-    final normals = <V3>[];
-    final distances = <double>[];
-    for (final face in faces) {
-      var normal = face.face.normal;
-      if (normal.dot(eye - face.face.vertices.first) < 0) normal = normal * -1;
-      normals.add(normal);
-      distances.add(normal.dot(face.face.vertices.first));
-    }
-    final next = List.generate(count, (_) => <int>[]);
-    final incoming = List.filled(count, 0);
-    bool behind(List<V3> vertices, V3 normal, double distance) {
-      var strictly = false;
-      for (final p in vertices) {
-        final side = normal.dot(p) - distance;
-        if (side > 1e-6) return false;
-        if (side < -1e-6) strictly = true;
-      }
-      return strictly;
-    }
-
-    for (var i = 0; i < count; i++) {
-      final a = faces[i];
-      for (var j = i + 1; j < count; j++) {
-        final b = faces[j];
-        if (!a.bounds.overlaps(b.bounds)) continue;
-        if (normals[i].dot(normals[j]) > 1 - 1e-8 &&
-            (distances[i] - distances[j]).abs() < 1e-6) {
-          continue;
-        }
-        final aBehind = behind(a.face.vertices, normals[j], distances[j]);
-        final bBehind = behind(b.face.vertices, normals[i], distances[i]);
-        if (aBehind == bBehind || !_polygonsOverlap(a.points, b.points)) {
-          continue;
-        }
-        final first = aBehind ? i : j, second = aBehind ? j : i;
-        next[first].add(second);
-        incoming[second]++;
-      }
-    }
-    final ready = <int>[
-      for (var i = 0; i < count; i++)
-        if (incoming[i] == 0) i,
-    ];
-    final emitted = List.filled(count, false);
-    final output = <_ProjectedFace>[];
-    void enqueue(int value) {
-      var low = 0, high = ready.length;
-      while (low < high) {
-        final middle = (low + high) ~/ 2;
-        if (ready[middle] < value) {
-          low = middle + 1;
-        } else {
-          high = middle;
-        }
-      }
-      ready.insert(low, value);
-    }
-
-    while (output.length < count) {
-      // A genuine cycle needs split polygons; preserve the original painter
-      // preference for that component instead of blocking or looping.
-      final current = ready.isEmpty
-          ? emitted.indexOf(false)
-          : ready.removeAt(0);
-      if (emitted[current]) continue;
-      emitted[current] = true;
-      output.add(faces[current]);
-      for (final child in next[current]) {
-        incoming[child]--;
-        if (incoming[child] == 0 && !emitted[child]) enqueue(child);
-      }
-    }
-    return output;
-  }
-
-  static bool _polygonsOverlap(List<Offset> a, List<Offset> b) {
-    for (final polygon in [a, b]) {
-      for (var i = 0; i < polygon.length; i++) {
-        final edge = polygon[(i + 1) % polygon.length] - polygon[i];
-        final nx = -edge.dy, ny = edge.dx;
-        if (nx * nx + ny * ny < 1e-10) continue;
-        var amin = double.infinity, amax = double.negativeInfinity;
-        var bmin = double.infinity, bmax = double.negativeInfinity;
-        for (final p in a) {
-          final d = p.dx * nx + p.dy * ny;
-          amin = math.min(amin, d);
-          amax = math.max(amax, d);
-        }
-        for (final p in b) {
-          final d = p.dx * nx + p.dy * ny;
-          bmin = math.min(bmin, d);
-          bmax = math.max(bmax, d);
-        }
-        if (amax <= bmin + 1e-7 || bmax <= amin + 1e-7) return false;
-      }
-    }
-    return true;
-  }
-
   static List<V3> _clipNear(List<V3> vertices) {
     const near = 0.2;
     final output = <V3>[];
@@ -355,21 +256,6 @@ class CanvasRenderer {
       );
     }
   }
-}
-
-class _ProjectedFace {
-  final Face3 face;
-  final List<Offset> points;
-  final Rect bounds;
-  final List<List<Offset>> holes;
-  final double depth;
-  const _ProjectedFace(
-    this.face,
-    this.points,
-    this.bounds,
-    this.holes,
-    this.depth,
-  );
 }
 
 class _Edge {

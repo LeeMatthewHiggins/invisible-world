@@ -27,6 +27,8 @@ Quantitative invisibility (QI) counts the front-facing surface sheets hiding a p
 
 The demo's visible-only and QI-color views use contour propagation over planar faces. Geometry preparation and numerical handling support the interactive scenes; the game, shading, camera, physics, and collectibles are additions to the paper's hidden-line drawing method.
 
+For filled shading, a separate binary space partition splits intersecting polygons and paints them back-to-front on Canvas. These temporary cuts never enter the material edges or QI contours.
+
 - [Original paper, ACM, 1967, pp. 387–393](https://doi.org/10.1145/800196.806007)
 - [Original paper scan hosted by Ohio State](https://ohiostate.pressbooks.pub/app/uploads/sites/45/2017/09/appel-hidden.pdf)
 - [Original-paper transcription](https://content-animation.org.uk/htmls/appel.htm)
