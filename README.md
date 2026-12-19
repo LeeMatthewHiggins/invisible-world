@@ -56,6 +56,16 @@ flutter build web --wasm --release --csp --no-web-resources-cdn --target lib/mai
 
 Serve `build/web` through an HTTP server to preview the production build.
 
+## Code structure
+
+- `lib/app.dart` connects Flutter lifecycle and input to `DemoModel`.
+- `lib/demo_model.dart` owns navigation, camera, input, and animation state.
+- `lib/ui/` contains the Canvas painters and shared control layout used by painting, hit testing, and accessibility.
+- `lib/world.dart` runs gameplay; `lib/scene/` defines meshes and shared collision geometry.
+- `lib/visibility/` implements quantitative invisibility and contour-event processing. `lib/renderer.dart` projects and paints the results.
+- `lib/geometry.dart` and `lib/material_geometry.dart` provide geometry primitives and material-boundary processing.
+- `test/` covers geometry, visibility against independent ray queries, gameplay, rendering, and interaction regressions.
+
 ## Firebase Hosting
 
 The configured project is `invisible-world-20261219`. Firebase Hosting serves the static Flutter bundle from `build/web`. Deployment requires Firebase CLI access to this project.

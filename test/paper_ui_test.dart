@@ -3,8 +3,11 @@ import 'dart:ui' as ui;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/geometry.dart';
 import 'package:invisible_world/main.dart';
+import 'package:invisible_world/ui/control_layout.dart';
 
 void paintPaper(DemoModel model, ui.Size size) {
+  final layout = DemoLayout(model, size);
+  model.installControls(layout.controls, layout.probeRect);
   final recorder = ui.PictureRecorder();
   DemoPainter(model).paint(ui.Canvas(recorder), size);
   recorder.endRecording().dispose();
@@ -25,9 +28,9 @@ void main() {
       initialUri: Uri.parse('https://example.test/?tab=paper'),
     );
     addTearDown(model.dispose);
-    expect(model.tab, 2);
-    expect(model.paperStep, 0);
-    expect(model.scene, 1);
+    expect(model.tab, DemoTab.paper);
+    expect(model.paperStep, PaperLesson.hiddenLines);
+    expect(model.scene, LabScene.singleSolid);
     expect(model.mode, RenderMode.wireframe);
     expect(model.zoom, 14);
     expect(model.autoOrbit, isFalse);
@@ -40,7 +43,7 @@ void main() {
         initialUri: Uri.parse('https://example.test/?tab=paper&view=underside'),
       );
       addTearDown(model.dispose);
-      expect(model.tab, 2);
+      expect(model.tab, DemoTab.paper);
       expect(model.auditView, isFalse);
       expect(model.paused, isFalse);
       expect(model.mode, RenderMode.wireframe);
@@ -61,7 +64,7 @@ void main() {
       );
       for (final model in [ordinary, unknown, underside]) {
         addTearDown(model.dispose);
-        expect(model.tab, 0);
+        expect(model.tab, DemoTab.playground);
       }
       expect(ordinary.mode, RenderMode.shaded);
       expect(unknown.mode, RenderMode.shaded);
@@ -78,7 +81,7 @@ void main() {
       addTearDown(model.dispose);
       model.world.coins.first.collected = true;
       model.world.player = const V3(1, 0, 3);
-      model.selectTab(2);
+      model.selectTab(DemoTab.paper);
       final worldTime = model.world.time;
 
       for (final step in [2, 1, 0]) {
@@ -87,11 +90,14 @@ void main() {
         model.zoom = 33;
         model.probe = .9;
         model.autoOrbit = true;
-        model.selectPaperStep(step);
+        model.selectPaperStep(PaperLesson.values[step]);
 
-        expect(model.tab, 2);
-        expect(model.paperStep, step);
-        expect(model.scene, step == 0 ? 1 : 2);
+        expect(model.tab, DemoTab.paper);
+        expect(model.paperStep, PaperLesson.values[step]);
+        expect(
+          model.scene,
+          step == 0 ? LabScene.singleSolid : LabScene.overlappingSolids,
+        );
         expect(model.mode, step == 0 ? RenderMode.wireframe : RenderMode.qi);
         expect(model.yaw, 0);
         expect(model.pitch, .12);
@@ -105,12 +111,12 @@ void main() {
         expect(model.world.time, worldTime);
       }
 
-      model.selectTab(0);
-      expect(model.tab, 0);
+      model.selectTab(DemoTab.playground);
+      expect(model.tab, DemoTab.playground);
       expect(model.mode, RenderMode.shaded);
       expect(model.world.collectedCoins, 1);
-      model.selectTab(1);
-      expect(model.tab, 1);
+      model.selectTab(DemoTab.lab);
+      expect(model.tab, DemoTab.lab);
       expect(model.mode, RenderMode.qi);
     },
   );
@@ -137,8 +143,11 @@ void main() {
 
       for (var step = 0; step < lessonLabels.length; step++) {
         tapPaperControl(model, lessonLabels[step], size);
-        expect(model.paperStep, step);
-        expect(model.scene, step == 0 ? 1 : 2);
+        expect(model.paperStep, PaperLesson.values[step]);
+        expect(
+          model.scene,
+          step == 0 ? LabScene.singleSolid : LabScene.overlappingSolids,
+        );
         expect(model.mode, step == 0 ? RenderMode.wireframe : RenderMode.qi);
 
         final controls = [...lessonLabels, 'READ PAPER']

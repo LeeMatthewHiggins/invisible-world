@@ -101,7 +101,7 @@ void main() {
           if (frame > 0) {
             route.advance(model, 1 / _fps, walking: t < 6);
           }
-          model.tab = 0;
+          model.tab = DemoTab.playground;
           model.mode = t < 6 ? RenderMode.shaded : RenderMode.hiddenLine;
           final shadedMotion = _smooth(t / 6);
           final lineMotion = _smooth((t - 6) / 3);
@@ -115,8 +115,8 @@ void main() {
           model.zoom = t < 6 ? startZoom + shadedMotion : startZoom + 1;
         } else {
           if (!enteredLab) {
-            model.selectTab(1);
-            model.scene = 2;
+            model.selectTab(DemoTab.lab);
+            model.scene = LabScene.overlappingSolids;
             model.mode = RenderMode.qi;
             enteredLab = true;
           }
@@ -127,7 +127,11 @@ void main() {
           model.probe = .04 + .92 * labMotion;
         }
         model.time = t;
-        expect(model.tab, isNot(2), reason: 'The paper must never appear');
+        expect(
+          model.tab,
+          isNot(DemoTab.paper),
+          reason: 'The paper must never appear',
+        );
         expect(model.world.player.y, greaterThanOrEqualTo(0));
         final recorder = ui.PictureRecorder();
         final canvas = ui.Canvas(recorder)
@@ -145,7 +149,7 @@ void main() {
         records.add({
           'frame': frame,
           'seconds': t,
-          'tab': model.tab == 0 ? 'playground' : 'lab',
+          'tab': model.tab == DemoTab.playground ? 'playground' : 'lab',
           'mode': model.mode.name,
           'player': [
             model.world.player.x,

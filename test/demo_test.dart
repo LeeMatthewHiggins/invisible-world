@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/geometry.dart';
 import 'package:invisible_world/main.dart';
+import 'package:invisible_world/ui/control_layout.dart';
 
 final physicalKeys = {
   LogicalKeyboardKey.keyW: PhysicalKeyboardKey.keyW,
@@ -57,6 +58,8 @@ void collectFirstCoin(DemoModel model) {
 }
 
 void paintControls(DemoModel model, [Size size = const Size(390, 844)]) {
+  final layout = DemoLayout(model, size);
+  model.installControls(layout.controls, layout.probeRect);
   final recorder = ui.PictureRecorder();
   DemoPainter(model).paint(Canvas(recorder), size);
   recorder.endRecording().dispose();
@@ -134,12 +137,12 @@ void main() {
     final worldClock = model.world.time;
     tapKey(model, LogicalKeyboardKey.digit2);
     advance(model);
-    expect(model.tab, 1);
+    expect(model.tab, DemoTab.lab);
     tapKey(model, LogicalKeyboardKey.digit3);
     advance(model);
-    expect(model.tab, 2);
+    expect(model.tab, DemoTab.paper);
     tapKey(model, LogicalKeyboardKey.digit1);
-    expect(model.tab, 0);
+    expect(model.tab, DemoTab.playground);
     expect(model.world.collectedCoins, 1);
     expect(model.world.player.x, position.x);
     expect(model.world.player.z, position.z);
@@ -301,7 +304,7 @@ void main() {
         final painter =
             tester.widget<CustomPaint>(find.byType(CustomPaint)).painter!
                 as DemoPainter;
-        final model = painter.m;
+        final model = painter.model;
         for (final tab in [0, 1, 2]) {
           final label = size.width < 800
               ? ['PLAY', 'LAB', 'PAPER'][tab]
@@ -309,7 +312,7 @@ void main() {
           final button = model.hits.singleWhere((hit) => hit.label == label);
           await tester.tapAt(button.rect.center);
           await tester.pump(const Duration(milliseconds: 16));
-          expect(model.tab, tab);
+          expect(model.tab, DemoTab.values[tab]);
           expect(model.stats.faces, greaterThan(0));
           expect(tester.takeException(), isNull);
         }

@@ -1,10 +1,11 @@
 import 'dart:ui';
 import 'geometry.dart';
+import 'demo_selection.dart';
 
 /// Closed, separated convex polyhedra: the controlled paper-validation scenes.
-List<Face3> labScene(int scene) {
-  if (scene == 0) return [];
-  if (scene == 3) {
+List<Face3> labScene(LabScene scene) {
+  if (scene == LabScene.empty) return [];
+  if (scene == LabScene.rotatingCube) {
     return boxFaces(
       const V3(0, 0, 1.5),
       const V3(2.4, 2.4, 2.4),
@@ -16,7 +17,7 @@ List<Face3> labScene(int scene) {
     const V3(2.6, 2.4, 1),
     const Color(0xff6edac6),
   );
-  if (scene == 1) return first;
+  if (scene == LabScene.singleSolid) return first;
   return [
     ...first,
     ...boxFaces(
