@@ -1,0 +1,287 @@
+// Test-only snapshot of the exhaustive membership predicates before edge
+// candidate rejection (c6aa3d6). Every edge still reaches the original exact
+// orientation predicate, providing a stable before/after equivalence oracle.
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'package:invisible_world/geometry.dart';
+import 'package:invisible_world/paper_membership.dart' show BoundaryLocation;
+
+/// Rutledge's crossing-parity test cited in Appel (1967), "Initial measurement".
+///
+/// [point] must be coplanar with a valid planar [face]. The outer loop may be
+/// concave, and [Face3.holes] supplies internal loops. A half-open horizontal ray
+/// counts each ordinary crossing once, including a ray through a polygon
+/// vertex. Hole orientation does not affect parity; consistent opposite winding
+/// is still required by the caller's contour/topology construction.
+///
+/// No sampling, convex-halfspace approximation, or perturbed test point is used.
+/// Orientation signs have an exact dyadic fallback for the represented doubles.
+/// This makes the membership decision robust; it does not make upstream
+/// ray/plane intersection coordinates exact or validate the face topology.
+BoundaryLocation exhaustiveLocateInFace(V3 point, Face3 face) {
+  if (!_finite(point)) {
+    throw ArgumentError.value(point, 'point', 'Must be finite');
+  }
+  final projected = _projection(face);
+  final p = _project(point, projected.drop);
+  if (p.x < projected.minX ||
+      p.x > projected.maxX ||
+      p.y < projected.minY ||
+      p.y > projected.maxY) {
+    return BoundaryLocation.outside;
+  }
+  var parity = false;
+  for (final boundary in projected.boundaries) {
+    var a = boundary.last;
+    for (final b in boundary) {
+      final side = _orientation(a, b, p);
+      if (side == 0 &&
+          p.x >= math.min(a.x, b.x) &&
+          p.x <= math.max(a.x, b.x) &&
+          p.y >= math.min(a.y, b.y) &&
+          p.y <= math.max(a.y, b.y)) {
+        return BoundaryLocation.boundary;
+      }
+      // Exactly one end must be strictly above the query ray. Thus horizontal
+      // edges do not count, and a shared vertex is not counted twice.
+      if ((a.y > p.y) != (b.y > p.y)) {
+        final crossesToRight = b.y > a.y ? side > 0 : side < 0;
+        if (crossesToRight) parity = !parity;
+      }
+      a = b;
+    }
+  }
+  return parity ? BoundaryLocation.inside : BoundaryLocation.outside;
+}
+
+/// Classify the one-sided symbolic limit `point + epsilon * direction`, for
+/// sufficiently small positive epsilon, without choosing a sample distance.
+///
+/// [point] is coplanar with the face and [direction] is tangent to its plane.
+/// Each orientation is affine in epsilon: use its constant sign, or its
+/// derivative when the constant is exactly zero. The same lexicographic rule
+/// applies to the half-open ray/vertex comparisons. A path that remains on a
+/// boundary segment returns [BoundaryLocation.boundary] explicitly.
+BoundaryLocation exhaustiveLocateInFaceLimit(
+  V3 point,
+  V3 direction,
+  Face3 face,
+) {
+  if (!_finite(point) || !_finite(direction)) {
+    throw ArgumentError('The point and direction must be finite');
+  }
+  final projected = _projection(face);
+  final p = _project(point, projected.drop);
+  final d = _project(direction, projected.drop);
+  if (_limitCompare(p.x, d.x, projected.minX) < 0 ||
+      _limitCompare(p.x, d.x, projected.maxX) > 0 ||
+      _limitCompare(p.y, d.y, projected.minY) < 0 ||
+      _limitCompare(p.y, d.y, projected.maxY) > 0) {
+    return BoundaryLocation.outside;
+  }
+  var parity = false;
+  for (final boundary in projected.boundaries) {
+    var a = boundary.last;
+    for (final b in boundary) {
+      final constant = _orientation(a, b, p);
+      final derivative = constant == 0 ? _directionOrientation(a, b, d) : 0;
+      final side = constant != 0 ? constant : derivative;
+      if (constant == 0 &&
+          derivative == 0 &&
+          _limitCompare(p.x, d.x, math.min(a.x, b.x)) >= 0 &&
+          _limitCompare(p.x, d.x, math.max(a.x, b.x)) <= 0 &&
+          _limitCompare(p.y, d.y, math.min(a.y, b.y)) >= 0 &&
+          _limitCompare(p.y, d.y, math.max(a.y, b.y)) <= 0) {
+        return BoundaryLocation.boundary;
+      }
+      final aAbove = _limitCompare(p.y, d.y, a.y) < 0;
+      final bAbove = _limitCompare(p.y, d.y, b.y) < 0;
+      if (aAbove != bAbove) {
+        final crossesToRight = b.y > a.y ? side > 0 : side < 0;
+        if (crossesToRight) parity = !parity;
+      }
+      a = b;
+    }
+  }
+  return parity ? BoundaryLocation.inside : BoundaryLocation.outside;
+}
+
+int _limitCompare(double value, double derivative, double boundary) {
+  if (value < boundary) return -1;
+  if (value > boundary) return 1;
+  if (derivative < 0) return -1;
+  if (derivative > 0) return 1;
+  return 0;
+}
+
+bool _finite(V3 p) => p.x.isFinite && p.y.isFinite && p.z.isFinite;
+
+class _Point2 {
+  final double x, y;
+  const _Point2(this.x, this.y);
+}
+
+class _FaceProjection {
+  final int drop;
+  final List<List<_Point2>> boundaries;
+  final double minX, maxX, minY, maxY;
+
+  _FaceProjection._(
+    this.drop,
+    this.boundaries,
+    this.minX,
+    this.maxX,
+    this.minY,
+    this.maxY,
+  );
+
+  factory _FaceProjection(Face3 face, int drop) {
+    final boundaries = [
+      for (final loop in face.boundaries)
+        [for (final p in loop) _project(p, drop)],
+    ];
+    var minX = boundaries.first.first.x, maxX = minX;
+    var minY = boundaries.first.first.y, maxY = minY;
+    // Include every loop: the early rejection is conservative even before a
+    // caller establishes the stronger valid-hole placement contract.
+    for (final loop in boundaries) {
+      for (final p in loop) {
+        minX = math.min(minX, p.x);
+        maxX = math.max(maxX, p.x);
+        minY = math.min(minY, p.y);
+        maxY = math.max(maxY, p.y);
+      }
+    }
+    return _FaceProjection._(drop, boundaries, minX, maxX, minY, maxY);
+  }
+}
+
+// Membership still performs the same exact-sign parity test. Only immutable
+// face validation and the camera-independent 2D boundary projection are reused.
+final _projections = Expando<_FaceProjection>('face boundary projection');
+
+_FaceProjection _projection(Face3 face) {
+  final cached = _projections[face];
+  if (cached != null) return cached;
+  if (face.vertices.length < 3) {
+    throw ArgumentError.value(face, 'face', 'A face needs an outer boundary');
+  }
+  for (final boundary in face.boundaries) {
+    if (boundary.length < 3 || boundary.any((p) => !_finite(p))) {
+      throw ArgumentError.value(
+        face,
+        'face',
+        'Boundary vertices must be finite',
+      );
+    }
+  }
+  return _projections[face] = _FaceProjection(face, _projectionAxis(face));
+}
+
+_Point2 _project(V3 p, int drop) => switch (drop) {
+  0 => _Point2(p.y, p.z),
+  1 => _Point2(p.x, p.z),
+  _ => _Point2(p.x, p.y),
+};
+
+int _projectionAxis(Face3 face) {
+  final n = face.normal;
+  if (_finite(n) && math.max(n.x.abs(), math.max(n.y.abs(), n.z.abs())) > 0) {
+    if (n.x.abs() >= n.y.abs() && n.x.abs() >= n.z.abs()) return 0;
+    if (n.y.abs() >= n.z.abs()) return 1;
+    return 2;
+  }
+  // Avoid assuming the first three vertices are noncollinear. Exact projected
+  // orientations also recover a projection when a floating normal underflows.
+  final origin = face.vertices.first;
+  for (var i = 1; i + 1 < face.vertices.length; i++) {
+    for (final drop in [2, 1, 0]) {
+      if (_orientation(
+            _project(origin, drop),
+            _project(face.vertices[i], drop),
+            _project(face.vertices[i + 1], drop),
+          ) !=
+          0) {
+        return drop;
+      }
+    }
+  }
+  throw ArgumentError.value(face, 'face', 'The outer boundary is collinear');
+}
+
+int _orientation(_Point2 a, _Point2 b, _Point2 p) {
+  if ((p.x == a.x && p.y == a.y) || (p.x == b.x && p.y == b.y)) return 0;
+  // For axis-aligned edges the exact determinant sign is a product of two
+  // comparison signs. This avoids BigInt work on horizontal/vertical boundary
+  // contacts without introducing subtraction, underflow, or an epsilon.
+  if (a.x == b.x) return _compare(a.x, p.x) * _compare(b.y, a.y);
+  if (a.y == b.y) return _compare(b.x, a.x) * _compare(p.y, a.y);
+  final left = (a.x - p.x) * (b.y - p.y);
+  final right = (a.y - p.y) * (b.x - p.x);
+  final det = left - right;
+  // A deliberately conservative floating filter. Ambiguous signs, underflow,
+  // and overflow are all resolved using the exact represented input values.
+  final sum = left.abs() + right.abs();
+  if (det.isFinite && sum.isFinite && sum > 1e-280 && det.abs() > sum * 1e-14) {
+    return det > 0 ? 1 : -1;
+  }
+  final ax = _Dyadic.fromDouble(a.x) - _Dyadic.fromDouble(p.x);
+  final ay = _Dyadic.fromDouble(a.y) - _Dyadic.fromDouble(p.y);
+  final bx = _Dyadic.fromDouble(b.x) - _Dyadic.fromDouble(p.x);
+  final by = _Dyadic.fromDouble(b.y) - _Dyadic.fromDouble(p.y);
+  return ((ax * by) - (ay * bx)).mantissa.sign;
+}
+
+int _directionOrientation(_Point2 a, _Point2 b, _Point2 direction) {
+  if (direction.x == 0 && direction.y == 0) return 0;
+  if (a.x == b.x) return -_compare(b.y, a.y) * _compare(direction.x, 0);
+  if (a.y == b.y) return _compare(b.x, a.x) * _compare(direction.y, 0);
+  final left = (b.x - a.x) * direction.y;
+  final right = (b.y - a.y) * direction.x;
+  final det = left - right;
+  final sum = left.abs() + right.abs();
+  if (det.isFinite && sum.isFinite && sum > 1e-280 && det.abs() > sum * 1e-14) {
+    return det > 0 ? 1 : -1;
+  }
+  final ex = _Dyadic.fromDouble(b.x) - _Dyadic.fromDouble(a.x);
+  final ey = _Dyadic.fromDouble(b.y) - _Dyadic.fromDouble(a.y);
+  final dx = _Dyadic.fromDouble(direction.x);
+  final dy = _Dyadic.fromDouble(direction.y);
+  return ((ex * dy) - (ey * dx)).mantissa.sign;
+}
+
+int _compare(double a, double b) => a < b ? -1 : (a > b ? 1 : 0);
+
+/// A finite IEEE-754 value is exactly integer * 2^exponent. BigInt arithmetic
+/// keeps determinant signs exact without a coordinate-scale tolerance.
+class _Dyadic {
+  final BigInt mantissa;
+  final int exponent;
+  const _Dyadic(this.mantissa, this.exponent);
+
+  factory _Dyadic.fromDouble(double value) {
+    final bytes = ByteData(8)..setFloat64(0, value, Endian.big);
+    final high = bytes.getUint32(0, Endian.big);
+    final low = bytes.getUint32(4, Endian.big);
+    final biasedExponent = (high >> 20) & 0x7ff;
+    var mantissa = (BigInt.from(high & 0xfffff) << 32) | BigInt.from(low);
+    if (biasedExponent != 0) mantissa |= BigInt.one << 52;
+    if ((high & 0x80000000) != 0) mantissa = -mantissa;
+    return _Dyadic(
+      mantissa,
+      biasedExponent == 0 ? -1074 : biasedExponent - 1075,
+    );
+  }
+
+  _Dyadic operator -(_Dyadic other) {
+    final common = math.min(exponent, other.exponent);
+    return _Dyadic(
+      (mantissa << (exponent - common)) -
+          (other.mantissa << (other.exponent - common)),
+      common,
+    );
+  }
+
+  _Dyadic operator *(_Dyadic other) =>
+      _Dyadic(mantissa * other.mantissa, exponent + other.exponent);
+}

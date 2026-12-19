@@ -59,6 +59,11 @@ class QuantitativeVisibility {
   final Map<String, List<Face3>> _contacts = {};
   final Set<String> _singularVertices = {};
   final Map<String, bool> _vertexContourRays = {};
+  // These private synchronous searches do not nest or expose their results.
+  // Reuse storage within this camera solve; every query still visits its full
+  // conservative candidate set and performs the original contour tests.
+  final List<_Contour> _eventCandidateScratch = [];
+  final List<_Contour> _rayCandidateScratch = [];
   final bool useContourBounds;
   final bool useFaceBounds;
   late final FaceMembershipIndex _membershipIndex = FaceMembershipIndex(
@@ -158,7 +163,7 @@ class QuantitativeVisibility {
     if (bounds == null || !_finiteVector(a) || !_finiteVector(b)) {
       return _contours;
     }
-    final result = <_Contour>[];
+    final result = _eventCandidateScratch..clear();
     bounds.segmentCandidates(a, b, result);
     // Each event is evaluated independently; the existing crossing-time sort
     // defines propagation order. Sorting candidates adds no information.
@@ -168,7 +173,7 @@ class QuantitativeVisibility {
   Iterable<_Contour> _rayCandidates(V3 ray) {
     final bounds = _contourBounds;
     if (bounds == null || !_finiteVector(ray)) return _contours;
-    final result = <_Contour>[];
+    final result = _rayCandidateScratch..clear();
     bounds.rayCandidates(ray, result);
     // This is an existence query, independent of candidate traversal order.
     return result;
@@ -304,12 +309,21 @@ class QuantitativeVisibility {
         continue;
       }
       final d = edge.direction;
-      final cross = ray.cross(d);
-      final den = cross.dot(cross);
+      // Preserve V3.cross/dot operation order while avoiding temporary
+      // vectors in this per-contour hot loop.
+      final cx = ray.y * d.z - ray.z * d.y;
+      final cy = ray.z * d.x - ray.x * d.z;
+      final cz = ray.x * d.y - ray.y * d.x;
+      final den = cx * cx + cy * cy + cz * cz;
       if (den < VisibilityTolerance.parallelCrossSquared) continue;
       final c = edge.fromEye;
-      final u = c.cross(ray).dot(cross) / den;
-      final depth = edge.fromEyeCrossDirection.dot(cross) / den;
+      final u =
+          ((c.y * ray.z - c.z * ray.y) * cx +
+              (c.z * ray.x - c.x * ray.z) * cy +
+              (c.x * ray.y - c.y * ray.x) * cz) /
+          den;
+      final cd = edge.fromEyeCrossDirection;
+      final depth = (cd.x * cx + cd.y * cy + cd.z * cz) / den;
       if (u >= -VisibilityTolerance.endpointParameter &&
           u <= 1 + VisibilityTolerance.endpointParameter &&
           depth > 0 &&
@@ -352,15 +366,25 @@ class QuantitativeVisibility {
       if (denominator == 0) continue;
       final t = da / denominator;
       if (t <= 0 || t >= 1) continue;
-      final point = a + direction * t;
-      final ray = point - eye;
+      // Same arithmetic as point = a + direction*t, ray = point-eye,
+      // followed by ray.cross(edge).dot(...), without allocating vectors.
+      final rx = (a.x + direction.x * t) - eye.x;
+      final ry = (a.y + direction.y * t) - eye.y;
+      final rz = (a.z + direction.z * t) - eye.z;
       final edge = contour.direction;
-      final cross = ray.cross(edge);
-      final den = cross.dot(cross);
+      final cx = ry * edge.z - rz * edge.y;
+      final cy = rz * edge.x - rx * edge.z;
+      final cz = rx * edge.y - ry * edge.x;
+      final den = cx * cx + cy * cy + cz * cz;
       if (den < VisibilityTolerance.parallelCrossSquared) continue;
       final c = contour.fromEye;
-      final u = c.cross(ray).dot(cross) / den;
-      final depth = contour.fromEyeCrossDirection.dot(cross) / den;
+      final u =
+          ((c.y * rz - c.z * ry) * cx +
+              (c.z * rx - c.x * rz) * cy +
+              (c.x * ry - c.y * rx) * cz) /
+          den;
+      final cd = contour.fromEyeCrossDirection;
+      final depth = (cd.x * cx + cd.y * cy + cd.z * cz) / den;
       if (u < -VisibilityTolerance.segmentParameterPadding ||
           u > 1 + VisibilityTolerance.segmentParameterPadding) {
         continue;
@@ -565,6 +589,8 @@ class _Contour {
   final V3 a, b, plane;
   final Face3 face;
   final V3 direction, fromEye;
+  // The BVH groups unoriented planes. Exact crossing tests retain [plane].
+  late final V3 boundsPlane = _canonicalPlane(plane);
   late final V3 fromEyeCrossDirection = fromEye.cross(direction);
   _Contour(this.a, this.b, this.plane, this.face, V3 eye)
     : direction = b - a,
@@ -573,11 +599,28 @@ class _Contour {
 
 bool _finiteVector(V3 v) => v.x.isFinite && v.y.isFinite && v.z.isFinite;
 
+V3 _canonicalPlane(V3 plane) {
+  if (!_finiteVector(plane)) return plane;
+  // One common hemisphere gives tighter boxes than separate sign choices
+  // for the dominant axes. Both signed zeros compare equal to zero here.
+  final leading = plane.x != 0
+      ? plane.x
+      : plane.y != 0
+      ? plane.y
+      : plane.z;
+  return leading < 0 ? V3(-plane.x, -plane.y, -plane.z) : plane;
+}
+
 /// A broad phase over contour-plane normals, not a visibility approximation.
 /// Every normal component is enclosed by [low] and [high]. Products and sums
 /// use V3.dot's operation order. IEEE rounding is monotone, so finite bounds
 /// enclose the computed dots. Strictly same-side endpoints cannot produce
 /// the original sweep test's interior crossing for any plane in that node.
+/// Normals are sign-canonicalized only for this index: n and -n define the
+/// same plane. Under finite IEEE round-to-nearest arithmetic, negating all
+/// terms negates their sum (apart from zero's sign). Strict same-side rejection
+/// and the symmetric contour-ray tolerance are invariant to that sign, and
+/// both signed zeros remain non-rejecting. Nonfinite bounds keep the fallback.
 class _ContourPlaneBounds {
   final V3 low, high;
   final List<_Contour>? leaves;
@@ -585,9 +628,9 @@ class _ContourPlaneBounds {
   _ContourPlaneBounds(this.low, this.high, this.leaves, this.left, this.right);
 
   factory _ContourPlaneBounds.build(List<_Contour> contours) {
-    var low = contours.first.plane, high = low;
+    var low = contours.first.boundsPlane, high = low;
     for (final contour in contours.skip(1)) {
-      final n = contour.plane;
+      final n = contour.boundsPlane;
       low = V3(
         math.min(low.x, n.x),
         math.min(low.y, n.y),
@@ -609,9 +652,9 @@ class _ContourPlaneBounds {
         ? 1
         : 2;
     double coordinate(_Contour c) => switch (axis) {
-      0 => c.plane.x,
-      1 => c.plane.y,
-      _ => c.plane.z,
+      0 => c.boundsPlane.x,
+      1 => c.boundsPlane.y,
+      _ => c.boundsPlane.z,
     };
     final sorted = [...contours]
       ..sort((a, b) => coordinate(a).compareTo(coordinate(b)));

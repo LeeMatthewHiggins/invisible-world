@@ -239,4 +239,55 @@ void main() {
     );
     expect(coverage.reusedEndpoints, greaterThan(0));
   });
+
+  test(
+    'antipodal contour planes preserve signed-zero and shared-ray cases',
+    () {
+      final coverage = _Coverage();
+      final faces = [
+        for (var i = 0; i < 32; i++)
+          Face3([
+            // Oppositely directed edges at x=+/-0 lie in the same eye plane,
+            // but belong to separate faces at different depths. Their contour
+            // normals are antipodal, with zero y/z components. The distant
+            // endpoints align in projection too, exercising corner-ray cases.
+            V3(
+              i.isEven ? -1 : -0.0,
+              -(10 - (5 + i * .0625)) * .2,
+              5 + i * .0625,
+            ),
+            V3(i.isEven ? 0.0 : 1, -(10 - (5 + i * .0625)) * .2, 5 + i * .0625),
+            V3(i.isEven ? 0.0 : 1, (10 - (5 + i * .0625)) * .2, 5 + i * .0625),
+            V3(
+              i.isEven ? -1 : -0.0,
+              (10 - (5 + i * .0625)) * .2,
+              5 + i * .0625,
+            ),
+          ], _white),
+      ];
+      for (final zero in [0.0, -0.0]) {
+        final eye = V3(zero, zero, 10);
+        final edges = <_Segment>[
+          for (final y in [-2 - 1e-12, -2.0, zero, 2.0, 2 + 1e-12])
+            (V3(-4, y, 0), V3(4, y, 0)),
+          (V3(-4, zero, 0), V3(zero, zero, 0)),
+          (V3(zero, zero, 0), V3(4, zero, 0)),
+          (V3(zero, zero, 0), V3(zero, 3, 0)),
+        ];
+        for (final reversed in [false, true]) {
+          _compareEdges(
+            faces,
+            eye,
+            reversed
+                ? [for (final edge in edges.reversed) (edge.$2, edge.$1)]
+                : edges,
+            'antipodal planes, zero $zero, reverse $reversed',
+            coverage,
+          );
+        }
+      }
+      expect(coverage.traces, 32);
+      expect(coverage.crossings, greaterThan(0));
+    },
+  );
 }

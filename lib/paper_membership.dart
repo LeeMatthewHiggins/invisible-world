@@ -178,6 +178,15 @@ BoundaryLocation locateInFace(V3 point, Face3 face) {
   for (final boundary in projected.boundaries) {
     var a = boundary.last;
     for (final b in boundary) {
+      // An edge outside the query's horizontal row, or wholly to its left,
+      // can neither contain the point nor cross the rightward parity ray.
+      // Strict comparisons retain endpoint and horizontal-boundary cases.
+      if ((p.y < a.y && p.y < b.y) ||
+          (p.y > a.y && p.y > b.y) ||
+          (p.x > a.x && p.x > b.x)) {
+        a = b;
+        continue;
+      }
       final side = _orientation(a, b, p);
       if (side == 0 &&
           p.x >= math.min(a.x, b.x) &&
@@ -223,6 +232,17 @@ BoundaryLocation locateInFaceLimit(V3 point, V3 direction, Face3 face) {
   for (final boundary in projected.boundaries) {
     var a = boundary.last;
     for (final b in boundary) {
+      // Apply the same conservative rejection to the symbolic one-sided
+      // limit. Equality uses the direction sign, never a sampled epsilon.
+      final aY = _limitCompare(p.y, d.y, a.y);
+      final bY = _limitCompare(p.y, d.y, b.y);
+      if ((aY < 0 && bY < 0) ||
+          (aY > 0 && bY > 0) ||
+          (_limitCompare(p.x, d.x, a.x) > 0 &&
+              _limitCompare(p.x, d.x, b.x) > 0)) {
+        a = b;
+        continue;
+      }
       final constant = _orientation(a, b, p);
       final derivative = constant == 0 ? _directionOrientation(a, b, d) : 0;
       final side = constant != 0 ? constant : derivative;
@@ -234,8 +254,8 @@ BoundaryLocation locateInFaceLimit(V3 point, V3 direction, Face3 face) {
           _limitCompare(p.y, d.y, math.max(a.y, b.y)) <= 0) {
         return BoundaryLocation.boundary;
       }
-      final aAbove = _limitCompare(p.y, d.y, a.y) < 0;
-      final bAbove = _limitCompare(p.y, d.y, b.y) < 0;
+      final aAbove = aY < 0;
+      final bAbove = bY < 0;
       if (aAbove != bAbove) {
         final crossesToRight = b.y > a.y ? side > 0 : side < 0;
         if (crossesToRight) parity = !parity;
