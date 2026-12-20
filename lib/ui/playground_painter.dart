@@ -3,100 +3,14 @@ import 'package:flutter/material.dart';
 import '../geometry.dart';
 import 'canvas_surface.dart';
 import 'palette.dart';
-import 'dart:ui' as ui;
 
 mixin PlaygroundPainting on SceneCanvas {
-  void cloud(double x, double y, double scale) {
-    final paint = Paint()..color = const Color(0xaaffffff);
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(x, y),
-        width: 116 * scale,
-        height: 22 * scale,
-      ),
-      paint,
-    );
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(x - 19 * scale, y - 10 * scale),
-        width: 52 * scale,
-        height: 38 * scale,
-      ),
-      paint,
-    );
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(x + 16 * scale, y - 19 * scale),
-        width: 59 * scale,
-        height: 49 * scale,
-      ),
-      paint,
-    );
-  }
-
   void drawPlayground() {
     final bottom = viewport.height - 65;
-    final shaded = model.mode == RenderMode.shaded;
-    final sky = Rect.fromLTWH(0, 76, viewport.width, bottom - 76);
-    final background = Paint()..color = const Color(0xff102131);
-    if (shaded) {
-      background.shader = ui.Gradient.linear(
-        const Offset(0, 76),
-        Offset(0, bottom),
-        [const Color(0xff9edce4), const Color(0xffe6f4d8)],
-      );
-    }
-    canvas.drawRect(sky, background);
-    if (shaded) {
-      canvas.drawCircle(
-        Offset(viewport.width * .78, 180),
-        53,
-        Paint()..color = const Color(0x33fffce4),
-      );
-      canvas.drawCircle(
-        Offset(viewport.width * .78, 180),
-        34,
-        Paint()..color = const Color(0x99fffce4),
-      );
-      cloud(viewport.width * .36 + math.sin(model.time * .06) * 20, 210, .85);
-      cloud(viewport.width * .83 + math.sin(model.time * .08) * 30, 280, 1.3);
-      cloud(viewport.width * .12, 355, .7);
-      final horizon = bottom * .67;
-      final waves = Path()..moveTo(0, horizon);
-      for (double x = 0; x <= viewport.width; x += 50) {
-        waves.lineTo(x, horizon + math.sin(x * .008) * 14);
-      }
-      waves.lineTo(
-        viewport.width,
-        horizon + math.sin(viewport.width * .008) * 14,
-      );
-      waves.lineTo(viewport.width, bottom);
-      waves.lineTo(0, bottom);
-      waves.close();
-      canvas.drawPath(waves, Paint()..color = const Color(0xffa5dddc));
-      for (var i = 0; i < 16; i++) {
-        final x = (i * 173.0 + model.time * 3) % viewport.width;
-        final y = horizon + 35 + (i % 5) * 30;
-        canvas.drawLine(
-          Offset(x, y),
-          Offset(x + 30 + (i % 3) * 15, y),
-          Paint()
-            ..color = const Color(0x55ffffff)
-            ..strokeWidth = 2
-            ..strokeCap = StrokeCap.round,
-        );
-      }
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: Offset(viewport.width * .54, bottom * .84),
-          width: viewport.width * .45,
-          height: 54,
-        ),
-        Paint()
-          ..color = const Color(0x1870a8a2)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 20),
-      );
-    }
+    canvas.drawRect(
+      Rect.fromLTWH(0, 76, viewport.width, bottom - 76),
+      Paint()..color = const Color(0xff102131),
+    );
     final area = Rect.fromLTWH(
       0,
       76,
@@ -121,34 +35,13 @@ mixin PlaygroundPainting on SceneCanvas {
       target,
       focal: math.min(viewport.width * .99, area.height * 1.37),
     );
-    final worldFaces = model.world.faces;
-    if (shaded && eye.y > .1) {
-      // The meadow and its pond/path decals share a known support plane.
-      // Paint those layers by height before the solids above them. This avoids
-      // mean-depth painter artifacts between almost coplanar, broad polygons.
-      bool floor(Face3 f) =>
-          f.normal.y > .999 && f.vertices.every((v) => v.y >= 0 && v.y < .06);
-      final floorFaces = worldFaces.where(floor).toList()
-        ..sort((a, b) => a.center.y.compareTo(b.center.y));
-      final layers = <double, List<Face3>>{};
-      for (final f in floorFaces) {
-        layers.putIfAbsent(f.center.y, () => []).add(f);
-      }
-      var painted = 0;
-      for (final layer in layers.values) {
-        painted += renderer.draw(canvas, area, layer, camera, model.mode).faces;
-      }
-      final rest = renderer.draw(
-        canvas,
-        area,
-        worldFaces.where((f) => !floor(f)).toList(),
-        camera,
-        model.mode,
-      );
-      model.stats = RenderStats(faces: painted + rest.faces);
-    } else {
-      model.stats = renderer.draw(canvas, area, worldFaces, camera, model.mode);
-    }
+    model.stats = renderer.draw(
+      canvas,
+      area,
+      model.world.faces,
+      camera,
+      model.mode,
+    );
     final margin = compact ? 16.0 : 24.0;
     if (model.mode == RenderMode.qi) {
       final legendY = compact ? 190.0 : 148.0;

@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/geometry.dart';
@@ -88,14 +87,7 @@ void main() {
             1 => V3(x, i.toDouble(), y),
             _ => V3(x, y, i.toDouble()),
           };
-          faces.add(
-            Face3([
-              p(-1, -1),
-              p(1, -1),
-              p(1, 1),
-              p(-1, 1),
-            ], const Color(0xffffffff)),
-          );
+          faces.add(Face3([p(-1, -1), p(1, -1), p(1, 1), p(-1, 1)]));
         }
       }
       faces.shuffle(math.Random(1967));
@@ -122,7 +114,7 @@ void main() {
         V3(.5, -1, 0),
         V3(.5, 1, 0),
         V3(-.5, 1, 0),
-      ], const Color(0xffffffff));
+      ]);
       final index = FaceMembershipIndex([face]);
       const eye = V3(1e16, 0, 1), target = V3(1, 0, 0);
       final ray = target - eye, end = eye + ray;
@@ -139,11 +131,7 @@ void main() {
   test(
     'nonfinite arithmetic falls back to all faces and empty input stays empty',
     () {
-      final face = Face3(const [
-        V3(0, 0, 0),
-        V3(1, 0, 0),
-        V3(0, 1, 0),
-      ], const Color(0xffffffff));
+      final face = Face3(const [V3(0, 0, 0), V3(1, 0, 0), V3(0, 1, 0)]);
       final index = FaceMembershipIndex([face]);
       for (final query in [
         (const V3(double.nan, 0, 0), const V3(1, 0, 0)),
@@ -165,7 +153,6 @@ void main() {
   test('candidate lookup does not fill holes or replace exact membership', () {
     final face = Face3(
       const [V3(-2, -2, 0), V3(2, -2, 0), V3(2, 2, 0), V3(-2, 2, 0)],
-      const Color(0xffffffff),
       holes: const [
         [V3(-1, -1, 0), V3(-1, 1, 0), V3(1, 1, 0), V3(1, -1, 0)],
       ],

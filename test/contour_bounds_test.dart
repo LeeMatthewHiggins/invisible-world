@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/geometry.dart';
@@ -8,8 +7,6 @@ import 'package:invisible_world/renderer.dart';
 import 'package:invisible_world/world.dart';
 
 import 'support/legacy_island_fixture.dart';
-
-const _white = Color(0xffffffff);
 
 typedef _PointKey = (double, double, double);
 typedef _Segment = (V3, V3);
@@ -54,17 +51,14 @@ List<_Segment> _materialEdges(List<Face3> faces, V3 eye) {
 
 List<Face3> _physicalFaces(List<Face3> input, V3 eye) => [
   for (final face in input)
-    if (face.tag != 'shadow')
-      if (face.doubleSided && face.normal.dot(eye - face.vertices.first) < 0)
-        Face3(
-          face.vertices.reversed.toList(),
-          face.color,
-          holes: [for (final hole in face.holes) hole.reversed.toList()],
-          unlit: face.unlit,
-          tag: face.tag,
-        )
-      else
-        face,
+    if (face.doubleSided && face.normal.dot(eye - face.vertices.first) < 0)
+      Face3(
+        face.vertices.reversed.toList(),
+        holes: [for (final hole in face.holes) hole.reversed.toList()],
+        tag: face.tag,
+      )
+    else
+      face,
 ];
 
 Map<String, Object> _traceContents(QiTrace trace) => {
@@ -186,7 +180,7 @@ void main() {
                 at(1 + i * .013, -1, 5 + i * 4e-7),
                 at(1 + i * .013, 1, 5 + i * 4e-7),
                 at(-1 + i * .013, 1, 5 + i * 4e-7),
-              ], _white),
+              ]),
           ];
           for (final offset in [-1e-12, 0.0, 1e-12]) {
             final eye = at(offset, -offset, 10);
@@ -263,7 +257,7 @@ void main() {
               (10 - (5 + i * .0625)) * .2,
               5 + i * .0625,
             ),
-          ], _white),
+          ]),
       ];
       for (final zero in [0.0, -0.0]) {
         final eye = V3(zero, zero, 10);

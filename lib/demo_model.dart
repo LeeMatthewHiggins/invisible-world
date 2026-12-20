@@ -76,7 +76,24 @@ class DemoModel extends ChangeNotifier {
   bool followCamera = false;
   bool auditView = false;
   final touchKeys = <int, LogicalKeyboardKey>{};
-  RenderMode mode = RenderMode.shaded;
+  RenderMode mode = RenderMode.hiddenLine;
+  // Pointer controls and keyboard cycling share the same order on every tab.
+  List<RenderMode> get availableModes => const [
+    RenderMode.hiddenLine,
+    RenderMode.qi,
+    RenderMode.wireframe,
+  ];
+
+  void selectMode(RenderMode value) {
+    mode = value;
+    refresh();
+  }
+
+  void cycleRenderMode() {
+    final modes = availableModes;
+    selectMode(modes[(modes.indexOf(mode) + 1) % modes.length]);
+  }
+
   bool paused = false, help = false, autoOrbit = false;
   double time = 0, fps = 60, yaw = .42, pitch = .62, zoom = 29, probe = .5;
   final _keyboardKeys = <LogicalKeyboardKey>{};
@@ -146,8 +163,10 @@ class DemoModel extends ChangeNotifier {
 
   void selectTab(DemoTab value) {
     clearInput();
+    hits.clear();
+    probeRect = Rect.zero;
     tab = value;
-    mode = tab == DemoTab.playground ? RenderMode.shaded : RenderMode.qi;
+    mode = tab == DemoTab.playground ? RenderMode.hiddenLine : RenderMode.qi;
     if (tab == DemoTab.paper) {
       scene = paperStep == PaperLesson.hiddenLines
           ? LabScene.singleSolid
@@ -224,7 +243,8 @@ class DemoModel extends ChangeNotifier {
       followCamera = !followCamera;
     }
     if (k == LogicalKeyboardKey.keyV) {
-      mode = RenderMode.values[(mode.index + 1) % 4];
+      cycleRenderMode();
+      return;
     }
     if (k == LogicalKeyboardKey.escape) help = false;
     refresh();

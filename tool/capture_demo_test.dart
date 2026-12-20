@@ -102,17 +102,15 @@ void main() {
             route.advance(model, 1 / _fps, walking: t < 6);
           }
           model.tab = DemoTab.playground;
-          model.mode = t < 6 ? RenderMode.shaded : RenderMode.hiddenLine;
-          final shadedMotion = _smooth(t / 6);
-          final lineMotion = _smooth((t - 6) / 3);
-          model.yaw = t < 6
-              ? .42 - .50 * shadedMotion
-              : -.08 + .95 * lineMotion;
+          model.selectMode(t < 6 ? RenderMode.hiddenLine : RenderMode.qi);
+          final walkMotion = _smooth(t / 6);
+          final orbitMotion = _smooth((t - 6) / 3);
+          model.yaw = t < 6 ? .42 - .50 * walkMotion : -.08 + .95 * orbitMotion;
           model.pitch = t < 6
-              ? .62 + .06 * shadedMotion
-              : .68 - .17 * lineMotion;
+              ? .62 + .06 * walkMotion
+              : .68 - .17 * orbitMotion;
           final startZoom = _portrait ? 26.5 : 29.0;
-          model.zoom = t < 6 ? startZoom + shadedMotion : startZoom + 1;
+          model.zoom = t < 6 ? startZoom + walkMotion : startZoom + 1;
         } else {
           if (!enteredLab) {
             model.selectTab(DemoTab.lab);
@@ -177,8 +175,8 @@ void main() {
           'frames': _frameCount,
           'duration_seconds': _frameCount / _fps,
           'shot_plan': [
-            {'start': 0, 'end': 6, 'shot': 'Shaded playground walk'},
-            {'start': 6, 'end': 9, 'shot': 'Visible Only playground orbit'},
+            {'start': 0, 'end': 6, 'shot': 'Visible Only playground walk'},
+            {'start': 6, 'end': 9, 'shot': 'QI playground orbit'},
             {'start': 9, 'end': 10, 'shot': 'QI lab probe sweep'},
           ],
           'records': records,

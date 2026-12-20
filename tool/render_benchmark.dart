@@ -18,7 +18,9 @@ const _label = String.fromEnvironment(
   defaultValue: 'current',
 );
 const _size = Size(951, 610);
-const _runtime = bool.fromEnvironment('dart.tool.dart2wasm') ? 'dart2wasm' : 'dart2js';
+const _runtime = bool.fromEnvironment('dart.tool.dart2wasm')
+    ? 'dart2wasm'
+    : 'dart2js';
 
 void main() => runApp(
   const Directionality(textDirection: TextDirection.ltr, child: _Benchmark()),
@@ -33,10 +35,10 @@ class _Case {
 }
 
 const _cases = [
-  _Case(false, RenderMode.shaded),
+  _Case(false, RenderMode.wireframe),
   _Case(false, RenderMode.hiddenLine),
   _Case(false, RenderMode.qi),
-  _Case(true, RenderMode.shaded),
+  _Case(true, RenderMode.wireframe),
   _Case(true, RenderMode.hiddenLine),
   _Case(true, RenderMode.qi),
 ];
@@ -65,7 +67,7 @@ class _BenchmarkState extends State<_Benchmark> {
     model = DemoModel();
     final current = _cases[scenario];
     if (current.underside) model.inspectUnderside();
-    model.mode = current.mode;
+    model.selectMode(current.mode);
     painter = DemoPainter(model);
     previousStart = 0;
   }
@@ -181,7 +183,12 @@ class _BenchmarkPainter extends CustomPainter {
       Offset.zero & size,
       Paint()..color = const Color(0xff101d2c),
     );
-    text(canvas, 'RENDER BENCHMARK COMPLETE — $_label ($_runtime)', 24, size: 25);
+    text(
+      canvas,
+      'RENDER BENCHMARK COMPLETE — $_label ($_runtime)',
+      24,
+      size: 25,
+    );
     text(
       canvas,
       '$_samples measured frames/case · 8 warm-ups · fixed 951×610 Canvas · no reduced geometry',

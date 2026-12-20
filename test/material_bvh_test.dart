@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/geometry.dart';
@@ -90,7 +89,7 @@ Face3 _sheet(double x, double halfSize) => Face3([
   V3(x, halfSize, -halfSize),
   V3(x, halfSize, halfSize),
   V3(x, -halfSize, halfSize),
-], const Color(0xffffffff));
+]);
 void main() {
   test(
     'indexed cuts exactly match exhaustive scan on world and clipped edges',
@@ -169,7 +168,6 @@ void main() {
             V3(2, 2, i.toDouble()),
             V3(-2, 2, i.toDouble()),
           ],
-          const Color(0xffffffff),
           holes: [
             [
               V3(-1, -1, i.toDouble()),

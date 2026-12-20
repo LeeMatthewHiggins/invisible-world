@@ -66,8 +66,8 @@ void main() {
         addTearDown(model.dispose);
         expect(model.tab, DemoTab.playground);
       }
-      expect(ordinary.mode, RenderMode.shaded);
-      expect(unknown.mode, RenderMode.shaded);
+      expect(ordinary.mode, RenderMode.hiddenLine);
+      expect(unknown.mode, RenderMode.hiddenLine);
       expect(underside.mode, RenderMode.hiddenLine);
       expect(underside.auditView, isTrue);
       expect(underside.paused, isTrue);
@@ -113,7 +113,7 @@ void main() {
 
       model.selectTab(DemoTab.playground);
       expect(model.tab, DemoTab.playground);
-      expect(model.mode, RenderMode.shaded);
+      expect(model.mode, RenderMode.hiddenLine);
       expect(model.world.collectedCoins, 1);
       model.selectTab(DemoTab.lab);
       expect(model.tab, DemoTab.lab);
@@ -126,6 +126,30 @@ void main() {
     const ui.Size(951, 610),
     const ui.Size(1440, 900),
   ]) {
+    test('lab and paper line modes remain selectable at '
+        '${size.width.toInt()}x${size.height.toInt()}', () {
+      final model = DemoModel();
+      addTearDown(model.dispose);
+      for (final tab in [DemoTab.lab, DemoTab.paper]) {
+        model.selectTab(tab);
+        paintPaper(model, size);
+        for (final choice in {
+          'QI COLORS': RenderMode.qi,
+          'WIREFRAME': RenderMode.wireframe,
+          'VISIBLE ONLY': RenderMode.hiddenLine,
+        }.entries) {
+          tapPaperControl(model, choice.key, size);
+          expect(model.mode, choice.value);
+          expect(
+            model.hits.singleWhere((hit) => hit.label == choice.key).selected,
+            isTrue,
+          );
+        }
+        model.selectTab(DemoTab.playground);
+        expect(model.mode, RenderMode.hiddenLine);
+      }
+    });
+
     test('paper lessons and original source remain reachable at '
         '${size.width.toInt()}x${size.height.toInt()}', () {
       final model = DemoModel(

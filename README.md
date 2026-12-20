@@ -4,6 +4,8 @@ An interactive explanation of Arthur Appel's 1967 paper, *The Notion of Quantita
 
 Explore the island, use the Visibility Lab to inspect a line behind opaque solids, or follow the Paper section's three explanatory scenes. The game, scene geometry, diagrams, and interface use Flutter `Canvas` through `CustomPainter`.
 
+The playground opens in **Visible Only**, drawing only edge intervals with QI = 0. **QI Colors** reveals hidden intervals and their counts; **Wireframe** shows the edges before visibility removal.
+
 ## Play
 
 | Input | Action |
@@ -25,9 +27,7 @@ The interface includes on-screen controls. Select `?` for the controls and objec
 
 Quantitative invisibility (QI) counts the front-facing surface sheets hiding a point from the eye. A point is visible when QI is zero. Appel measures an initial count, then updates it as a line passes behind contours: entering occlusion adds one and leaving subtracts one. With two overlapping blockers, an edge can have the counts `0 → 1 → 2 → 1 → 0`.
 
-The demo's visible-only and QI-color views use contour propagation over planar faces. Geometry preparation and numerical handling support the interactive scenes; the game, shading, camera, physics, and collectibles are additions to the paper's hidden-line drawing method.
-
-For filled shading, a separate binary space partition splits intersecting polygons and paints them back-to-front on Canvas. These temporary cuts never enter the material edges or QI contours.
+The demo's visible-only and QI-color views use contour propagation over planar faces. Geometry preparation and numerical handling support the interactive scenes; the game, camera, physics, and collectibles are additions to the paper's hidden-line drawing method.
 
 - [Original paper, ACM, 1967, pp. 387–393](https://doi.org/10.1145/800196.806007)
 - [Original paper scan hosted by Ohio State](https://ohiostate.pressbooks.pub/app/uploads/sites/45/2017/09/appel-hidden.pdf)

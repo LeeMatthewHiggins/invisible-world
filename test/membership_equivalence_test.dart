@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/geometry.dart';
@@ -23,7 +22,6 @@ int compareQueries(
   V3 world(Point p) => lift((p.$1 * scale, p.$2 * scale), axis);
   final face = Face3(
     loops.first.map(world).toList(),
-    const Color(0xffffffff),
     holes: [for (final loop in loops.skip(1)) loop.map(world).toList()],
   );
   var checks = 0;

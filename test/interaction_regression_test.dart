@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/main.dart';
 import 'package:invisible_world/ui/control_layout.dart';
 import 'package:invisible_world/geometry.dart';
-import 'package:invisible_world/renderer.dart';
 
 void paint(DemoModel model) {
   final layout = DemoLayout(model, const ui.Size(390, 844));
@@ -88,7 +87,7 @@ void main() {
     model.tick(1 / 60);
     expect(model.yaw, yaw);
     expect(model.time, time);
-    expect(model.mode, RenderMode.shaded);
+    expect(model.mode, RenderMode.hiddenLine);
     model.key(
       const KeyDownEvent(
         physicalKey: PhysicalKeyboardKey.escape,
@@ -118,19 +117,36 @@ void main() {
     final m = DemoModel();
     addTearDown(m.dispose);
     paint(m);
-    final point = m.hits
-        .singleWhere((h) => h.label == 'VISIBLE ONLY')
-        .rect
-        .center;
+    final point = m.hits.singleWhere((h) => h.label == 'QI COLORS').rect.center;
     m.openHelp();
     // No layout frame yet: stale hit targets must also be blocked.
     m.down(point, 1);
     m.up(point, 1);
     expect(
       m.mode,
-      RenderMode.shaded,
+      RenderMode.hiddenLine,
       reason: 'Help is covering the mode controls',
     );
+  });
+  test('stale lab mode controls cannot affect the playground', () {
+    final model = DemoModel()..selectTab(DemoTab.lab);
+    addTearDown(model.dispose);
+    paint(model);
+    final oldControl = model.hits.singleWhere(
+      (hit) => hit.label == 'QI COLORS',
+    );
+    model.selectTab(DemoTab.playground);
+
+    // Accessibility may retain an action until the next semantics rebuild.
+    expect(oldControl.action, returnsNormally);
+    expect(model.mode, RenderMode.hiddenLine);
+
+    // Pointer input may also arrive before a fresh layout replaces old hits.
+    expect(() {
+      model.down(oldControl.rect.center, 1);
+      model.up(oldControl.rect.center, 1);
+    }, returnsNormally);
+    expect(model.mode, RenderMode.hiddenLine);
   });
   test('static lab ticks do not invalidate identical content', () {
     final m = DemoModel()..selectTab(DemoTab.lab);
@@ -210,39 +226,5 @@ void main() {
     expect(model.keys.contains(LogicalKeyboardKey.keyW), isFalse);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.keyW);
     await tester.pumpWidget(const SizedBox());
-  });
-  test('shaded renderer preserves a face hole', () async {
-    final face = Face3(
-      const [V3(-2, -2, 0), V3(2, -2, 0), V3(2, 2, 0), V3(-2, 2, 0)],
-      const Color(0xffffffff),
-      holes: const [
-        [V3(-.5, -.5, 0), V3(-.5, .5, 0), V3(.5, .5, 0), V3(.5, -.5, 0)],
-      ],
-    );
-    final recorder = ui.PictureRecorder();
-    CanvasRenderer().draw(
-      ui.Canvas(recorder),
-      const Rect.fromLTWH(0, 0, 100, 100),
-      [face],
-      const Camera3(V3(0, 0, 10), V3(0, 0, 0), focal: 100),
-      RenderMode.shaded,
-    );
-    final picture = recorder.endRecording();
-    final image = await picture.toImage(100, 100);
-    final pixels = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-    final alpha = pixels!.getUint8((50 * 100 + 50) * 4 + 3);
-    final solidAlpha = pixels.getUint8((50 * 100 + 60) * 4 + 3);
-    image.dispose();
-    picture.dispose();
-    expect(
-      alpha,
-      0,
-      reason: 'The centre lies in the hole and should stay transparent',
-    );
-    expect(
-      solidAlpha,
-      255,
-      reason: 'The surrounding face must still be filled',
-    );
   });
 }

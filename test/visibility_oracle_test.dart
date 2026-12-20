@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/geometry.dart';
@@ -45,14 +44,13 @@ List<Face3> rotatedBox(V3 center, double size, double angle) {
   final c = vertex(1, 1, -1), d = vertex(-1, 1, -1);
   final e = vertex(-1, -1, 1), f = vertex(1, -1, 1);
   final g = vertex(1, 1, 1), h = vertex(-1, 1, 1);
-  const color = Color(0xffffffff);
   return [
-    Face3([a, d, c, b], color),
-    Face3([e, f, g, h], color),
-    Face3([a, e, h, d], color),
-    Face3([b, c, g, f], color),
-    Face3([a, b, f, e], color),
-    Face3([d, h, g, c], color),
+    Face3([a, d, c, b]),
+    Face3([e, f, g, h]),
+    Face3([a, e, h, d]),
+    Face3([b, c, g, f]),
+    Face3([a, b, f, e]),
+    Face3([d, h, g, c]),
   ];
 }
 
@@ -124,7 +122,7 @@ void main() {
     V3(right, -1, z),
     V3(right, 1, z),
     V3(left, 1, z),
-  ], const Color(0xffffffff));
+  ]);
 
   test('distinct blockers with coincident silhouettes retain both counts', () {
     const eye = V3(0, 0, 10);

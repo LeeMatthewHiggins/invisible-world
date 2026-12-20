@@ -17,7 +17,11 @@ const lessonDescriptions = [
   'QI counts front-facing surface sheets between the eye and a point. Move the probe: QI = 0 means visible.',
   'Contours separate front- and back-facing faces. Measure QI, then add 1 when entering behind a nearer contour; subtract 1 when leaving.',
 ];
-const renderLabels = ['SHADED', 'WIREFRAME', 'VISIBLE ONLY', 'QI COLORS'];
+const renderLabels = {
+  RenderMode.hiddenLine: 'VISIBLE ONLY',
+  RenderMode.qi: 'QI COLORS',
+  RenderMode.wireframe: 'WIREFRAME',
+};
 
 /// Shared layout for painting, pointer hit tests, and accessibility.
 /// Computing this data never renders a scene or changes application state.
@@ -30,6 +34,7 @@ class DemoLayout {
 
   factory DemoLayout(DemoModel model, Size size) {
     final compact = size.width < 800;
+    final tab = model.tab;
     final controls = <Hit>[];
     void button(
       String label,
@@ -43,7 +48,11 @@ class DemoLayout {
       controls.add(
         Hit(
           rect,
-          action,
+          () {
+            // Accessibility can retain a previous layout's callback until the
+            // next frame, after a keyboard shortcut has changed tabs.
+            if (model.tab == tab) action();
+          },
           label,
           hold: hold,
           selected: selected,
@@ -53,10 +62,7 @@ class DemoLayout {
       );
     }
 
-    void mode(int i) {
-      model.mode = RenderMode.values[i];
-      model.refresh();
-    }
+    final modes = model.availableModes;
 
     void scene(int i) {
       model.scene = LabScene.values[i];
@@ -84,19 +90,20 @@ class DemoLayout {
     }
     if (model.tab == DemoTab.playground) {
       final margin = compact ? 16.0 : 24.0, width = compact ? 84.0 : 100.0;
-      final columns = compact ? 2 : 4;
+      final columns = compact ? 2 : modes.length;
       final left = size.width - margin - columns * width - (columns - 1) * 6;
-      for (var i = 0; i < renderLabels.length; i++) {
+      for (var i = 0; i < modes.length; i++) {
+        final value = modes[i];
         button(
-          renderLabels[i],
+          renderLabels[value]!,
           Rect.fromLTWH(
-            left + (i % columns) * (width + 6),
-            100 + (i ~/ columns) * 42,
-            width,
+            left + (compact ? math.max(0, i - 1) : i) * (width + 6),
+            100 + (compact && i > 0 ? 42 : 0),
+            compact && i == 0 ? width * 2 + 6 : width,
             36,
           ),
-          () => mode(i),
-          selected: model.mode.index == i,
+          () => model.selectMode(value),
+          selected: model.mode == value,
           font: 10,
         );
       }
@@ -164,13 +171,17 @@ class DemoLayout {
           );
         }
       }
-      final width = math.min(108.0, (l.width - 18) / 4);
-      for (var i = 0; i < renderLabels.length; i++) {
+      final width = math.min(
+        108.0,
+        (l.width - 6 * (modes.length - 1)) / modes.length,
+      );
+      for (var i = 0; i < modes.length; i++) {
+        final value = modes[i];
         button(
-          renderLabels[i],
+          renderLabels[value]!,
           Rect.fromLTWH(l.left + i * (width + 6), l.modesY, width, 32),
-          () => mode(i),
-          selected: model.mode.index == i,
+          () => model.selectMode(value),
+          selected: model.mode == value,
           font: compact ? 9 : 10,
         );
       }
