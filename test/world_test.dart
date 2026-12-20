@@ -33,6 +33,35 @@ void walkTo(World world, double x, double z, {double tolerance = 0.12}) {
   );
 }
 
+void _expectClosedPipeShell(List<Face3> faces) {
+  (double, double, double) key(V3 point) => (point.x, point.y, point.z);
+  final edges =
+      <((double, double, double), (double, double, double)), List<(V3, V3)>>{};
+  for (final face in faces) {
+    for (var i = 0; i < face.vertices.length; i++) {
+      final a = face.vertices[i],
+          b = face.vertices[(i + 1) % face.vertices.length];
+      final forward = (key(a), key(b)), reverse = (key(b), key(a));
+      final existing = edges[forward] ?? edges[reverse];
+      if (existing == null) {
+        edges[forward] = [(a, b)];
+      } else {
+        existing.add((a, b));
+      }
+    }
+  }
+  expect(edges, isNotEmpty);
+  for (final incident in edges.values) {
+    expect(
+      incident,
+      hasLength(2),
+      reason: 'Each wall edge must close another face',
+    );
+    expect(key(incident.first.$1), key(incident.last.$2));
+    expect(key(incident.first.$2), key(incident.last.$1));
+  }
+}
+
 void main() {
   test(
     'gravity preserves ground and a jump returns to its starting surface',
@@ -120,35 +149,7 @@ void main() {
   test('pipe meshes are closed shells with genuinely open mouths', () {
     final world = World();
     final faces = world.faces.where((face) => face.tag == 'pipe').toList();
-    (double, double, double) key(V3 point) => (point.x, point.y, point.z);
-    final edges =
-        <
-          ((double, double, double), (double, double, double)),
-          List<(V3, V3)>
-        >{};
-    for (final face in faces) {
-      for (var i = 0; i < face.vertices.length; i++) {
-        final a = face.vertices[i],
-            b = face.vertices[(i + 1) % face.vertices.length];
-        final forward = (key(a), key(b)), reverse = (key(b), key(a));
-        final existing = edges[forward] ?? edges[reverse];
-        if (existing == null) {
-          edges[forward] = [(a, b)];
-        } else {
-          existing.add((a, b));
-        }
-      }
-    }
-    expect(edges, isNotEmpty);
-    for (final incident in edges.values) {
-      expect(
-        incident,
-        hasLength(2),
-        reason: 'Each wall edge must close another face',
-      );
-      expect(key(incident.first.$1), key(incident.last.$2));
-      expect(key(incident.first.$2), key(incident.last.$1));
-    }
+    _expectClosedPipeShell(faces);
     for (final pipe in world.pipes) {
       // An independent vertical ray through the center must hit only the
       // cavity floor and the underside, never a face across the mouth.

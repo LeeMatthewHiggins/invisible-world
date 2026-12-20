@@ -32,170 +32,215 @@ class DemoLayout {
   DemoLayout._(List<Hit> controls, this.probeRect, this.lesson)
     : controls = List.unmodifiable(controls);
 
-  factory DemoLayout(DemoModel model, Size size) {
-    final compact = size.width < 800;
-    final tab = model.tab;
-    final controls = <Hit>[];
-    void button(
-      String label,
-      Rect rect,
-      VoidCallback action, {
-      bool selected = false,
-      Color? fill,
-      double font = 13,
-      LogicalKeyboardKey? hold,
-    }) {
-      controls.add(
-        Hit(
-          rect,
-          () {
-            // Accessibility can retain a previous layout's callback until the
-            // next frame, after a keyboard shortcut has changed tabs.
-            if (model.tab == tab) action();
-          },
-          label,
-          hold: hold,
-          selected: selected,
-          fill: fill,
-          font: font,
-        ),
+  factory DemoLayout(DemoModel model, Size size) =>
+      _ControlLayout(model, size).build();
+}
+
+/// Collects each visible control group in painting and hit-testing order.
+class _ControlLayout {
+  final DemoModel model;
+  final Size size;
+  final bool compact;
+  final DemoTab tab;
+  final List<RenderMode> modes;
+  final LessonLayout? lesson;
+  final controls = <Hit>[];
+
+  _ControlLayout(this.model, this.size)
+    : compact = size.width < 800,
+      tab = model.tab,
+      modes = model.availableModes,
+      lesson = model.tab == DemoTab.playground
+          ? null
+          : LessonLayout(model, size);
+
+  DemoLayout build() {
+    if (model.help) {
+      _helpClose();
+      return DemoLayout._(controls, Rect.zero, lesson);
+    }
+    if (tab == DemoTab.playground) {
+      _playgroundModes();
+      if (compact) _movement();
+    } else {
+      _lessonControls();
+    }
+    _tabs();
+    _footer();
+    return DemoLayout._(controls, lesson?.probeRect ?? Rect.zero, lesson);
+  }
+
+  void _button(
+    String label,
+    Rect rect,
+    VoidCallback action, {
+    bool selected = false,
+    Color? fill,
+    double font = 13,
+    LogicalKeyboardKey? hold,
+  }) {
+    controls.add(
+      Hit(
+        rect,
+        () {
+          // Accessibility can retain a previous layout's callback until the
+          // next frame, after a keyboard shortcut has changed tabs.
+          if (model.tab == tab) action();
+        },
+        label,
+        hold: hold,
+        selected: selected,
+        fill: fill,
+        font: font,
+      ),
+    );
+  }
+
+  void _modeButton(RenderMode value, Rect rect, {required double font}) {
+    _button(
+      renderLabels[value]!,
+      rect,
+      () => model.selectMode(value),
+      selected: model.mode == value,
+      font: font,
+    );
+  }
+
+  void _helpClose() {
+    final panel = Rect.fromCenter(
+      center: size.center(Offset.zero),
+      width: math.min(490, size.width - 32),
+      height: 360,
+    );
+    _button(
+      'CLOSE',
+      Rect.fromLTWH(panel.left + 28, panel.bottom - 59, panel.width - 56, 35),
+      model.closeHelp,
+      selected: true,
+    );
+  }
+
+  void _playgroundModes() {
+    final margin = compact ? 16.0 : 24.0, width = compact ? 84.0 : 100.0;
+    final columns = compact ? 2 : modes.length;
+    final left = size.width - margin - columns * width - (columns - 1) * 6;
+    for (var i = 0; i < modes.length; i++) {
+      _modeButton(modes[i], _playgroundModeRect(i, left, width), font: 10);
+    }
+  }
+
+  Rect _playgroundModeRect(int i, double left, double width) => Rect.fromLTWH(
+    left + (compact ? math.max(0, i - 1) : i) * (width + 6),
+    100 + (compact && i > 0 ? 42 : 0),
+    compact && i == 0 ? width * 2 + 6 : width,
+    36,
+  );
+
+  void _movement() {
+    final y = size.height - 130;
+    for (final entry in [
+      ('W', Rect.fromLTWH(64, y - 46, 42, 40), LogicalKeyboardKey.keyW),
+      ('A', Rect.fromLTWH(18, y, 42, 40), LogicalKeyboardKey.keyA),
+      ('S', Rect.fromLTWH(64, y, 42, 40), LogicalKeyboardKey.keyS),
+      ('D', Rect.fromLTWH(110, y, 42, 40), LogicalKeyboardKey.keyD),
+      (
+        'JUMP',
+        Rect.fromLTWH(size.width - 102, y - 13, 78, 54),
+        LogicalKeyboardKey.space,
+      ),
+    ]) {
+      _button(
+        entry.$1,
+        entry.$2,
+        () => model.activateMovement(entry.$3),
+        hold: entry.$3,
+        selected: entry.$3 == LogicalKeyboardKey.space,
       );
     }
+  }
 
-    final modes = model.availableModes;
+  bool get _paper => tab == DemoTab.paper;
+  int get _selectedLesson => _paper ? model.paperStep.index : model.scene.index;
 
-    void scene(int i) {
+  void _selectLesson(int i) {
+    if (_paper) {
+      model.selectPaperStep(PaperLesson.values[i]);
+    } else {
       model.scene = LabScene.values[i];
       model.resetCamera();
       model.autoOrbit = i == 3;
       model.refresh();
     }
+  }
 
-    final lesson = model.tab == DemoTab.playground
-        ? null
-        : LessonLayout(model, size);
-    if (model.help) {
-      final panel = Rect.fromCenter(
-        center: size.center(Offset.zero),
-        width: math.min(490, size.width - 32),
-        height: 360,
-      );
-      button(
-        'CLOSE',
-        Rect.fromLTWH(panel.left + 28, panel.bottom - 59, panel.width - 56, 35),
-        model.closeHelp,
-        selected: true,
-      );
-      return DemoLayout._(controls, Rect.zero, lesson);
-    }
-    if (model.tab == DemoTab.playground) {
-      final margin = compact ? 16.0 : 24.0, width = compact ? 84.0 : 100.0;
-      final columns = compact ? 2 : modes.length;
-      final left = size.width - margin - columns * width - (columns - 1) * 6;
-      for (var i = 0; i < modes.length; i++) {
-        final value = modes[i];
-        button(
-          renderLabels[value]!,
-          Rect.fromLTWH(
-            left + (compact ? math.max(0, i - 1) : i) * (width + 6),
-            100 + (compact && i > 0 ? 42 : 0),
-            compact && i == 0 ? width * 2 + 6 : width,
-            36,
-          ),
-          () => model.selectMode(value),
-          selected: model.mode == value,
-          font: 10,
-        );
-      }
-      if (compact) {
-        final y = size.height - 130;
-        for (final entry in [
-          ('W', Rect.fromLTWH(64, y - 46, 42, 40), LogicalKeyboardKey.keyW),
-          ('A', Rect.fromLTWH(18, y, 42, 40), LogicalKeyboardKey.keyA),
-          ('S', Rect.fromLTWH(64, y, 42, 40), LogicalKeyboardKey.keyS),
-          ('D', Rect.fromLTWH(110, y, 42, 40), LogicalKeyboardKey.keyD),
-          (
-            'JUMP',
-            Rect.fromLTWH(size.width - 102, y - 13, 78, 54),
-            LogicalKeyboardKey.space,
-          ),
-        ]) {
-          button(
-            entry.$1,
-            entry.$2,
-            () => model.activateMovement(entry.$3),
-            hold: entry.$3,
-            selected: entry.$3 == LogicalKeyboardKey.space,
-          );
-        }
-      }
+  void _lessonControls() {
+    if (compact) {
+      _compactLessonChoices();
     } else {
-      final l = lesson!;
-      final paper = model.tab == DemoTab.paper;
-      if (compact) {
-        final names = paper
-            ? ['HIDDEN LINES', 'QI COUNT', 'CONTOURS']
-            : ['EMPTY', '1 SOLID', '2 SOLIDS', 'ORBIT'];
-        final width = (l.width - 6 * (names.length - 1)) / names.length;
-        for (var i = 0; i < names.length; i++) {
-          button(
-            names[i],
-            Rect.fromLTWH(l.left + i * (width + 6), l.modesY - 42, width, 32),
-            () =>
-                paper ? model.selectPaperStep(PaperLesson.values[i]) : scene(i),
-            selected: paper
-                ? model.paperStep.index == i
-                : model.scene.index == i,
-            font: 9,
-          );
-        }
-      } else {
-        final names = paper
-            ? lessonTitles
-            : [
-                'Unobstructed edge',
-                'One solid',
-                'Two overlapping silhouettes',
-                'Rotating cube',
-              ];
-        for (var i = 0; i < names.length; i++) {
-          button(
-            paper ? '${i + 1}   ${names[i]}' : names[i],
-            Rect.fromLTWH(28, (paper ? 300 : 250) + i * 44, 274, 36),
-            () =>
-                paper ? model.selectPaperStep(PaperLesson.values[i]) : scene(i),
-            selected: paper
-                ? model.paperStep.index == i
-                : model.scene.index == i,
-            font: 12,
-          );
-        }
-      }
-      final width = math.min(
-        108.0,
-        (l.width - 6 * (modes.length - 1)) / modes.length,
-      );
-      for (var i = 0; i < modes.length; i++) {
-        final value = modes[i];
-        button(
-          renderLabels[value]!,
-          Rect.fromLTWH(l.left + i * (width + 6), l.modesY, width, 32),
-          () => model.selectMode(value),
-          selected: model.mode == value,
-          font: compact ? 9 : 10,
-        );
-      }
-      button(
-        model.autoOrbit ? 'STOP ORBIT' : 'AUTO ORBIT',
-        Rect.fromLTWH(l.left + l.width - 115, l.diagramBottom - 20, 115, 28),
-        () {
-          model.autoOrbit = !model.autoOrbit;
-          model.refresh();
-        },
-        font: 10,
-        selected: model.autoOrbit,
+      _wideLessonChoices();
+    }
+    final l = lesson!;
+    final width = math.min(
+      108.0,
+      (l.width - 6 * (modes.length - 1)) / modes.length,
+    );
+    for (var i = 0; i < modes.length; i++) {
+      _modeButton(
+        modes[i],
+        Rect.fromLTWH(l.left + i * (width + 6), l.modesY, width, 32),
+        font: compact ? 9 : 10,
       );
     }
+    _button(
+      model.autoOrbit ? 'STOP ORBIT' : 'AUTO ORBIT',
+      Rect.fromLTWH(l.left + l.width - 115, l.diagramBottom - 20, 115, 28),
+      () {
+        model.autoOrbit = !model.autoOrbit;
+        model.refresh();
+      },
+      font: 10,
+      selected: model.autoOrbit,
+    );
+  }
+
+  void _compactLessonChoices() {
+    final l = lesson!;
+    final names = _paper
+        ? ['HIDDEN LINES', 'QI COUNT', 'CONTOURS']
+        : ['EMPTY', '1 SOLID', '2 SOLIDS', 'ORBIT'];
+    final width = (l.width - 6 * (names.length - 1)) / names.length;
+    for (var i = 0; i < names.length; i++) {
+      _button(
+        names[i],
+        Rect.fromLTWH(l.left + i * (width + 6), l.modesY - 42, width, 32),
+        () => _selectLesson(i),
+        selected: _selectedLesson == i,
+        font: 9,
+      );
+    }
+  }
+
+  void _wideLessonChoices() {
+    final names = _paper
+        ? lessonTitles
+        : [
+            'Unobstructed edge',
+            'One solid',
+            'Two overlapping silhouettes',
+            'Rotating cube',
+          ];
+    for (var i = 0; i < names.length; i++) {
+      _button(
+        _paper ? '${i + 1}   ${names[i]}' : names[i],
+        Rect.fromLTWH(28, (_paper ? 300 : 250) + i * 44, 274, 36),
+        () => _selectLesson(i),
+        selected: _selectedLesson == i,
+        font: 12,
+      );
+    }
+  }
+
+  void _tabs() {
     final start = compact ? 154.0 : math.max(260.0, size.width / 2 - 180);
     final tabWidth = compact
         ? math.min(96.0, (size.width - 170) / 3 - 6)
@@ -203,7 +248,7 @@ class DemoLayout {
     for (var i = 0; i < 3; i++) {
       final x = start + i * (tabWidth + 6);
       if (x + tabWidth > size.width - 10) break;
-      button(
+      _button(
         (compact
             ? ['PLAY', 'LAB', 'PAPER']
             : ['PLAYGROUND', 'VISIBILITY LAB', 'THE PAPER'])[i],
@@ -216,50 +261,56 @@ class DemoLayout {
         font: compact ? 11 : 12,
       );
     }
+  }
+
+  void _footer() {
     final footerY = size.height - 65;
-    if (model.tab == DemoTab.playground) {
-      final x = compact ? (size.width - 302) / 2 : size.width - 326;
-      button(
-        model.followCamera ? 'OVERVIEW' : 'FOLLOW',
-        Rect.fromLTWH(x, footerY + 12, 92, 40),
-        () {
-          model.followCamera = !model.followCamera;
-          model.refresh();
-        },
-        font: 10,
-      );
-      button(
-        model.paused ? 'RESUME' : 'PAUSE',
-        Rect.fromLTWH(x + 100, footerY + 12, 72, 40),
-        () {
-          model.paused = !model.paused;
-          model.refresh();
-        },
-        font: 10,
-        selected: model.paused,
-      );
-      button(
-        'RESTART',
-        Rect.fromLTWH(x + 180, footerY + 12, 80, 40),
-        model.reset,
-        font: 10,
-      );
-      button('?', Rect.fromLTWH(x + 268, footerY + 12, 34, 40), model.openHelp);
+    if (tab == DemoTab.playground) {
+      _playgroundFooter(footerY);
     } else {
-      button(
+      _button(
         'RESET',
         Rect.fromLTWH(size.width - 214, footerY + 14, 80, 36),
         model.reset,
         font: 10,
       );
-      button(
+      _button(
         'READ PAPER',
         Rect.fromLTWH(size.width - 126, footerY + 14, 110, 36),
         openPaper,
         font: 10,
       );
     }
-    return DemoLayout._(controls, lesson?.probeRect ?? Rect.zero, lesson);
+  }
+
+  void _playgroundFooter(double footerY) {
+    final x = compact ? (size.width - 302) / 2 : size.width - 326;
+    _button(
+      model.followCamera ? 'OVERVIEW' : 'FOLLOW',
+      Rect.fromLTWH(x, footerY + 12, 92, 40),
+      () {
+        model.followCamera = !model.followCamera;
+        model.refresh();
+      },
+      font: 10,
+    );
+    _button(
+      model.paused ? 'RESUME' : 'PAUSE',
+      Rect.fromLTWH(x + 100, footerY + 12, 72, 40),
+      () {
+        model.paused = !model.paused;
+        model.refresh();
+      },
+      font: 10,
+      selected: model.paused,
+    );
+    _button(
+      'RESTART',
+      Rect.fromLTWH(x + 180, footerY + 12, 80, 40),
+      model.reset,
+      font: 10,
+    );
+    _button('?', Rect.fromLTWH(x + 268, footerY + 12, 34, 40), model.openHelp);
   }
 }
 

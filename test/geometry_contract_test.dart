@@ -54,6 +54,88 @@ bool properPiercing(V3 a, V3 b, Face3 f) {
   return true;
 }
 
+int _orientationErrors(Iterable<List<(V3, V3, int)>> edges) {
+  var errors = 0;
+  for (final incident in edges) {
+    if (incident.length == 2 &&
+        pointKey(incident[0].$1) == pointKey(incident[1].$1)) {
+      errors++;
+    }
+  }
+  return errors;
+}
+
+class _IntersectionAudit {
+  int piercings = 0, piercedEdges = 0;
+  int materialPiercings = 0, piercedMaterialEdges = 0;
+  final examples = <Map<String, Object>>[];
+  final materialExamples = <Map<String, Object>>[];
+
+  void recordPiercing(
+    int edgeFace,
+    int piercedFace,
+    V3 a,
+    V3 b, {
+    required bool material,
+  }) {
+    piercings++;
+    if (material) materialPiercings++;
+    Map<String, Object> example() => {
+      'edgeFace': edgeFace,
+      'piercedFace': piercedFace,
+      'a': [a.x, a.y, a.z],
+      'b': [b.x, b.y, b.z],
+    };
+    if (examples.length < 5) examples.add(example());
+    if (material && materialExamples.length < 5) {
+      materialExamples.add(example());
+    }
+  }
+
+  void recordPiercedEdge({required bool material}) {
+    piercedEdges++;
+    if (material) piercedMaterialEdges++;
+  }
+
+  Map<String, Object> toMap() => {
+    'properPiercings': piercings,
+    'piercedEdges': piercedEdges,
+    'piercingExamples': examples,
+    'properMaterialPiercings': materialPiercings,
+    'piercedMaterialEdges': piercedMaterialEdges,
+    'materialPiercingExamples': materialExamples,
+  };
+}
+
+Map<String, Object> _auditIntersections(
+  List<Face3> faces,
+  Iterable<List<(V3, V3, int)>> edges,
+  List<int> invalidPlane,
+) {
+  final audit = _IntersectionAudit();
+  for (final incident in edges) {
+    final (a, b, _) = incident.first;
+    final material =
+        !(incident.length == 2 &&
+            (faces[incident[0].$3].normal - faces[incident[1].$3].normal)
+                    .length <
+                1e-8);
+    var hit = false;
+    for (var i = 0; i < faces.length; i++) {
+      final f = faces[i];
+      if (invalidPlane.contains(i) || incident.any((e) => e.$3 == i)) {
+        continue;
+      }
+      if (properPiercing(a, b, f)) {
+        audit.recordPiercing(incident.first.$3, i, a, b, material: material);
+        hit = true;
+      }
+    }
+    if (hit) audit.recordPiercedEdge(material: material);
+  }
+  return audit.toMap();
+}
+
 Map<String, Object> auditGeometry(
   List<Face3> faces, {
   bool intersections = false,
@@ -67,57 +149,10 @@ Map<String, Object> auditGeometry(
     for (var i = 0; i < faces.length; i++)
       if (!convex(faces[i])) i,
   ];
-  var orientationErrors = 0;
-  for (final incident in edges.values) {
-    if (incident.length == 2 &&
-        pointKey(incident[0].$1) == pointKey(incident[1].$1)) {
-      orientationErrors++;
-    }
-  }
-  var piercings = 0, piercedEdges = 0;
-  var materialPiercings = 0, piercedMaterialEdges = 0;
-  final examples = <Map<String, Object>>[];
-  final materialExamples = <Map<String, Object>>[];
-  if (intersections) {
-    for (final incident in edges.values) {
-      final (a, b, _) = incident.first;
-      final material =
-          !(incident.length == 2 &&
-              (faces[incident[0].$3].normal - faces[incident[1].$3].normal)
-                      .length <
-                  1e-8);
-      var hit = false;
-      for (var i = 0; i < faces.length; i++) {
-        final f = faces[i];
-        if (invalidPlane.contains(i) || incident.any((e) => e.$3 == i)) {
-          continue;
-        }
-        if (properPiercing(a, b, f)) {
-          piercings++;
-          if (material) materialPiercings++;
-          hit = true;
-          if (examples.length < 5) {
-            examples.add({
-              'edgeFace': incident.first.$3,
-              'piercedFace': i,
-              'a': [a.x, a.y, a.z],
-              'b': [b.x, b.y, b.z],
-            });
-          }
-          if (material && materialExamples.length < 5) {
-            materialExamples.add({
-              'edgeFace': incident.first.$3,
-              'piercedFace': i,
-              'a': [a.x, a.y, a.z],
-              'b': [b.x, b.y, b.z],
-            });
-          }
-        }
-      }
-      if (hit) piercedEdges++;
-      if (hit && material) piercedMaterialEdges++;
-    }
-  }
+  final orientationErrors = _orientationErrors(edges.values);
+  final intersectionAudit = intersections
+      ? _auditIntersections(faces, edges.values, invalidPlane)
+      : const <String, Object>{};
   return {
     'faces': faces.length,
     'edges': edges.length,
@@ -128,12 +163,7 @@ Map<String, Object> auditGeometry(
     'boundaryEdges': edges.values.where((e) => e.length == 1).length,
     'nonManifoldEdges': edges.values.where((e) => e.length > 2).length,
     'orientationErrors': orientationErrors,
-    if (intersections) 'properPiercings': piercings,
-    if (intersections) 'piercedEdges': piercedEdges,
-    if (intersections) 'piercingExamples': examples,
-    if (intersections) 'properMaterialPiercings': materialPiercings,
-    if (intersections) 'piercedMaterialEdges': piercedMaterialEdges,
-    if (intersections) 'materialPiercingExamples': materialExamples,
+    ...intersectionAudit,
   };
 }
 

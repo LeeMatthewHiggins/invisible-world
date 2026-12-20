@@ -12,7 +12,6 @@ class _LandscapeBuilder {
   final pipes = WorldDefinition.pipes;
   static const islandThickness = WorldDefinition.islandThickness;
   static const islandCenterZ = WorldDefinition.islandCenterZ;
-  static const islandSides = WorldDefinition.islandSides;
   List<Face3> build() {
     _buildLandscape();
     return List.unmodifiable(_landscape);
@@ -24,15 +23,7 @@ class _LandscapeBuilder {
     // A closed prism: one planar grass face, one bottom, and twenty walls.
     appendFace(_landscape, _islandRim, inside, tag: 'terrain');
     appendFace(_landscape, bottom, inside, tag: 'island');
-    for (var i = 0; i < islandSides; i++) {
-      final j = (i + 1) % islandSides;
-      appendFace(
-        _landscape,
-        [_islandRim[i], _islandRim[j], bottom[j], bottom[i]],
-        inside,
-        tag: 'island',
-      );
-    }
+    appendRingWalls(_landscape, _islandRim, bottom, inside, tag: 'island');
 
     // Pond and shoreline boundaries, clear of the main course.
     appendDisc(_landscape, const V3(-6.9, 0.015, -0.0), 2.0, 16);
@@ -60,15 +51,7 @@ class _LandscapeBuilder {
     const pathInside = V3(-1.65, -0.051, 2.175);
     appendFace(_landscape, pathTop, pathInside, tag: 'path');
     appendFace(_landscape, pathBottom, pathInside, tag: 'path');
-    for (var i = 0; i < pathTop.length; i++) {
-      final j = (i + 1) % pathTop.length;
-      appendFace(
-        _landscape,
-        [pathTop[i], pathTop[j], pathBottom[j], pathBottom[i]],
-        pathInside,
-        tag: 'path',
-      );
-    }
+    appendRingWalls(_landscape, pathTop, pathBottom, pathInside, tag: 'path');
     _castle();
     for (final pipe in pipes) {
       _pipe(pipe);

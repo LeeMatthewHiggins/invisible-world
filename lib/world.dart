@@ -95,6 +95,21 @@ class World {
   }) {
     dt = dt.clamp(0, 0.05);
     time += dt;
+    final input = _advanceMotion(dt, inputX, inputZ, sprint);
+    _updateJump(jump);
+    final old = player;
+    final horizontal = _moveHorizontally(old, input.x, input.z, dt);
+    _moveVertically(old, horizontal.x, horizontal.z, dt);
+    _respawnIfFallen();
+    _updateCollectibles();
+  }
+
+  ({double x, double z}) _advanceMotion(
+    double dt,
+    double inputX,
+    double inputZ,
+    bool sprint,
+  ) {
     final length = math.sqrt(inputX * inputX + inputZ * inputZ);
     if (length > 1) {
       inputX /= length;
@@ -107,15 +122,32 @@ class World {
       facing = math.atan2(inputX, inputZ);
       _step += dt * _speed * 2.8;
     }
+    return (x: inputX, z: inputZ);
+  }
+
+  void _updateJump(bool jump) {
     if (jump && !_jumpHeld && grounded) {
       _verticalSpeed = 8.5;
       grounded = false;
     }
     _jumpHeld = jump;
-    final old = player;
-    double nx = old.x + inputX * _speed * dt;
-    double nz = old.z + inputZ * _speed * dt;
-    // Resolve the horizontal axes separately to slide along walls.
+  }
+
+  ({double x, double z}) _moveHorizontally(
+    V3 old,
+    double inputX,
+    double inputZ,
+    double dt,
+  ) {
+    final nx = old.x + inputX * _speed * dt;
+    final nz = old.z + inputZ * _speed * dt;
+    final position = _slideAlongPlatforms(old, nx, nz);
+    return _slideAlongPipes(old, position.x, position.z);
+  }
+
+  // Resolve the horizontal axes separately to slide along walls. Platforms
+  // precede pipes, and each Z test uses the X coordinate already resolved.
+  ({double x, double z}) _slideAlongPlatforms(V3 old, double nx, double nz) {
     for (final p in platforms) {
       if (!p.solid || old.y >= p.top - 0.05 || old.y + 1.1 <= p.bottom) {
         continue;
@@ -127,6 +159,10 @@ class World {
         nz = old.z;
       }
     }
+    return (x: nx, z: nz);
+  }
+
+  ({double x, double z}) _slideAlongPipes(V3 old, double nx, double nz) {
     for (final pipe in pipes) {
       if (pipe.blocks(nx, old.z, old.y) &&
           !pipe.blocks(old.x, old.z, old.y, .24)) {
@@ -136,51 +172,91 @@ class World {
         nz = old.z;
       }
     }
+    return (x: nx, z: nz);
+  }
+
+  void _moveVertically(V3 old, double nx, double nz, double dt) {
     _verticalSpeed -= 20 * dt;
     double ny = old.y + _verticalSpeed * dt;
     grounded = false;
-    double? landing;
-    if (_onIsland(nx, nz) && old.y >= -0.02 && ny <= 0) {
-      landing = 0;
-    }
-    if (_verticalSpeed <= 0) {
-      for (final p in platforms) {
-        if (p.contains(nx, nz, 0.12) &&
-            old.y >= p.top - 0.06 &&
-            ny <= p.top &&
-            (landing == null || p.top > landing)) {
-          landing = p.top;
-        }
-      }
-    }
-    if (_verticalSpeed <= 0) {
-      for (final pipe in pipes) {
-        if (pipe.supportsRim(nx, nz) &&
-            old.y >= pipe.top - .06 &&
-            ny <= pipe.top &&
-            (landing == null || pipe.top > landing)) {
-          landing = pipe.top;
-        }
-        if (pipe.insideMouth(nx, nz, .12) &&
-            old.y >= Pipe.floorHeight - .06 &&
-            ny <= Pipe.floorHeight &&
-            (landing == null || Pipe.floorHeight > landing)) {
-          landing = Pipe.floorHeight;
-        }
-      }
-    }
+    final landing = _landingHeight(old, nx, ny, nz);
     if (landing != null && _verticalSpeed <= 0) {
       ny = landing;
       _verticalSpeed = 0;
       grounded = true;
     }
     player = V3(nx, ny, nz);
-    if (ny < -10) {
+  }
+
+  double? _landingHeight(V3 old, double nx, double ny, double nz) {
+    double? landing;
+    if (_onIsland(nx, nz) && old.y >= -0.02 && ny <= 0) {
+      landing = 0;
+    }
+    if (_verticalSpeed <= 0) {
+      landing = _platformLanding(old.y, nx, ny, nz, landing);
+    }
+    if (_verticalSpeed <= 0) {
+      landing = _pipeLanding(old.y, nx, ny, nz, landing);
+    }
+    return landing;
+  }
+
+  // Retain the highest surface crossed while falling. Membership in the
+  // platform/rim/mouth is checked first by each caller.
+  bool _crossesLandingSurface(
+    double oldY,
+    double ny,
+    double top,
+    double? landing,
+  ) => oldY >= top - 0.06 && ny <= top && (landing == null || top > landing);
+
+  double? _platformLanding(
+    double oldY,
+    double nx,
+    double ny,
+    double nz,
+    double? landing,
+  ) {
+    for (final p in platforms) {
+      if (p.contains(nx, nz, 0.12) &&
+          _crossesLandingSurface(oldY, ny, p.top, landing)) {
+        landing = p.top;
+      }
+    }
+    return landing;
+  }
+
+  double? _pipeLanding(
+    double oldY,
+    double nx,
+    double ny,
+    double nz,
+    double? landing,
+  ) {
+    for (final pipe in pipes) {
+      if (pipe.supportsRim(nx, nz) &&
+          _crossesLandingSurface(oldY, ny, pipe.top, landing)) {
+        landing = pipe.top;
+      }
+      if (pipe.insideMouth(nx, nz, .12) &&
+          _crossesLandingSurface(oldY, ny, Pipe.floorHeight, landing)) {
+        landing = Pipe.floorHeight;
+      }
+    }
+    return landing;
+  }
+
+  void _respawnIfFallen() {
+    if (player.y < -10) {
       player = const V3(0, 0, 5);
       grounded = true;
       _verticalSpeed = 0;
       _speed = 0;
     }
+  }
+
+  void _updateCollectibles() {
     for (final coin in coins) {
       if (!coin.collected &&
           (player + const V3(0, 0.7, 0) - coin.position).length < 0.9) {
@@ -191,6 +267,18 @@ class World {
         (player + const V3(0, 0.75, 0) - goal).length < 1.2) {
       won = true;
     }
+  }
+
+  bool _coinsMatchCache() {
+    if (_cachedCoinState.length != coins.length) return false;
+    for (var i = 0; i < coins.length; i++) {
+      final previous = _cachedCoinState[i];
+      if (!identical(previous.$1, coins[i]) ||
+          previous.$2 != coins[i].collected) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// An immutable snapshot, reused only while every geometry input is equal.
@@ -206,17 +294,7 @@ class World {
       speed: _speed,
       grounded: grounded,
     );
-    var sameCoins = _cachedCoinState.length == coins.length;
-    if (sameCoins) {
-      for (var i = 0; i < coins.length; i++) {
-        final previous = _cachedCoinState[i];
-        if (!identical(previous.$1, coins[i]) ||
-            previous.$2 != coins[i].collected) {
-          sameCoins = false;
-          break;
-        }
-      }
-    }
+    final sameCoins = _coinsMatchCache();
     if (_cachedFaces != null && state == _cachedMeshState && sameCoins) {
       return _cachedFaces!;
     }

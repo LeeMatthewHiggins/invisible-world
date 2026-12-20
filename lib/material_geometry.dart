@@ -28,6 +28,22 @@ class MaterialGeometry {
     final result = <double>[0, 1];
     final lo = V3(math.min(a.x, b.x), math.min(a.y, b.y), math.min(a.z, b.z));
     final hi = V3(math.max(a.x, b.x), math.max(a.y, b.y), math.max(a.z, b.z));
+    final candidates = _cutCandidates(lo, hi);
+    for (final i in candidates) {
+      final bound = _bounds[i];
+      if (!bound.overlaps(lo, hi)) continue;
+      final t = _piercingParameter(bound, a, b);
+      if (t != null) result.add(t);
+    }
+    result.sort();
+    final unique = <double>[];
+    for (final t in result) {
+      if (unique.isEmpty || t != unique.last) unique.add(t);
+    }
+    return unique;
+  }
+
+  List<int> _cutCandidates(V3 lo, V3 hi) {
     final candidates = <int>[];
     if (_index case final index?) {
       index.collect(lo, hi, candidates);
@@ -39,28 +55,22 @@ class MaterialGeometry {
         candidates.add(i);
       }
     }
-    for (final i in candidates) {
-      final bound = _bounds[i];
-      if (!bound.overlaps(lo, hi)) continue;
-      final face = bound.face, n = bound.normal, o = face.vertices.first;
-      final da = n.dot(a - o), db = n.dot(b - o);
-      // Coplanar lines and contacts at endpoints do not pierce a face.
-      if (da.abs() <= bound.roundoff ||
-          db.abs() <= bound.roundoff ||
-          da.sign == db.sign) {
-        continue;
-      }
-      final t = da / (da - db);
-      if (t <= 0 || t >= 1) continue;
-      final hit = a + (b - a) * t;
-      if (locateInFace(hit, face) != BoundaryLocation.outside) result.add(t);
+    return candidates;
+  }
+
+  static double? _piercingParameter(_FaceBounds bound, V3 a, V3 b) {
+    final face = bound.face, n = bound.normal, o = face.vertices.first;
+    final da = n.dot(a - o), db = n.dot(b - o);
+    // Coplanar lines and contacts at endpoints do not pierce a face.
+    if (da.abs() <= bound.roundoff ||
+        db.abs() <= bound.roundoff ||
+        da.sign == db.sign) {
+      return null;
     }
-    result.sort();
-    final unique = <double>[];
-    for (final t in result) {
-      if (unique.isEmpty || t != unique.last) unique.add(t);
-    }
-    return unique;
+    final t = da / (da - db);
+    if (t <= 0 || t >= 1) return null;
+    final hit = a + (b - a) * t;
+    return locateInFace(hit, face) != BoundaryLocation.outside ? t : null;
   }
 }
 
@@ -153,19 +163,30 @@ void validatePlanarFace(Face3 face, {int? index}) {
   final n = face.normal, o = face.vertices.first;
   final tolerance = faceRoundoff(face);
   for (final loop in face.boundaries) {
-    if (loop.length < 3) throw ArgumentError('Invalid boundary on face $index');
-    for (final p in loop) {
-      if (!p.x.isFinite ||
-          !p.y.isFinite ||
-          !p.z.isFinite ||
-          (n.dot(p - o)).abs() > tolerance) {
-        throw ArgumentError(
-          'Nonplanar/nonfinite face $index (${face.tag}); residual ${n.dot(p - o)}',
-        );
-      }
-    }
+    _validateBoundary(loop, n, o, tolerance, face, index);
   }
   _validatedFaces[face] = true;
+}
+
+void _validateBoundary(
+  List<V3> loop,
+  V3 normal,
+  V3 origin,
+  double tolerance,
+  Face3 face,
+  int? index,
+) {
+  if (loop.length < 3) throw ArgumentError('Invalid boundary on face $index');
+  for (final p in loop) {
+    if (!p.x.isFinite ||
+        !p.y.isFinite ||
+        !p.z.isFinite ||
+        (normal.dot(p - origin)).abs() > tolerance) {
+      throw ArgumentError(
+        'Nonplanar/nonfinite face $index (${face.tag}); residual ${normal.dot(p - origin)}',
+      );
+    }
+  }
 }
 
 double faceRoundoff(Face3 face) {

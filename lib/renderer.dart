@@ -19,100 +19,140 @@ class CanvasRenderer {
     Camera3 camera,
     RenderMode mode,
   ) {
-    faces = [
-      for (final f in faces)
-        if (f.doubleSided &&
-            f.normal.dot(camera.position - f.vertices.first) < 0)
-          Face3(
-            f.vertices.reversed.toList(),
-            holes: [for (final h in f.holes) h.reversed.toList()],
-            tag: f.tag,
-          )
-        else
-          f,
-    ];
+    faces = _orientFaces(faces, camera.position);
     canvas.save();
     canvas.clipRect(viewport);
-    var projectedFaces = 0;
-    final eye = camera.position;
-    final forward = camera.forward;
-    final right = camera.right;
-    final up = camera.up;
-    V3 view(V3 v) {
-      final p = v - eye;
-      return V3(p.dot(right), p.dot(up), p.dot(forward));
-    }
-
-    Offset project(V3 p) => Offset(
-      viewport.center.dx + p.x * camera.focal / p.z,
-      viewport.center.dy - p.y * camera.focal / p.z,
+    final projection = _Projection(camera, viewport);
+    final projectedFaces = _countProjectedFaces(faces, projection);
+    final visibility = mode == RenderMode.wireframe
+        ? null
+        : QuantitativeVisibility(faces, projection.eye);
+    // The visibility engine already builds exact material-edge adjacency.
+    // Reuse it instead of formatting/rebuilding the same topology twice more.
+    final adjacency = visibility?.materialEdges ?? _wireframeEdges(faces);
+    final edges = _projectEdges(adjacency, projection, mode);
+    final material = mode == RenderMode.wireframe
+        ? null
+        : MaterialGeometry(faces);
+    final counts = _drawEdges(
+      canvas,
+      projection,
+      edges,
+      mode,
+      visibility,
+      material,
     );
+    canvas.restore();
+    return RenderStats(
+      faces: projectedFaces,
+      edges: edges.length,
+      visible: counts.visible,
+      hidden: counts.hidden,
+    );
+  }
 
+  static List<Face3> _orientFaces(List<Face3> faces, V3 eye) => [
+    for (final face in faces)
+      if (face.doubleSided && face.normal.dot(eye - face.vertices.first) < 0)
+        Face3(
+          face.vertices.reversed.toList(),
+          holes: [for (final hole in face.holes) hole.reversed.toList()],
+          tag: face.tag,
+        )
+      else
+        face,
+  ];
+
+  static int _countProjectedFaces(List<Face3> faces, _Projection projection) {
+    var count = 0;
+    final view = projection.view, project = projection.project;
     for (final face in faces) {
       if (face.vertices.length < 3) continue;
-      final facing = face.normal.dot(eye - face.vertices.first) > 1e-7;
+      final facing =
+          face.normal.dot(projection.eye - face.vertices.first) > 1e-7;
       if (!facing && !face.doubleSided) continue;
       final vertices = _clipNear(face.vertices.map(view).toList());
       if (vertices.length < 3) continue;
       final points = vertices.map(project).toList();
       final bounds = _bounds(points);
-      if (!bounds.overlaps(viewport)) continue;
-      projectedFaces++;
+      if (!bounds.overlaps(projection.viewport)) continue;
+      count++;
     }
+    return count;
+  }
 
-    final visibility = mode == RenderMode.wireframe
-        ? null
-        : QuantitativeVisibility(faces, eye);
-    // The visibility engine already builds exact material-edge adjacency.
-    // Reuse it instead of formatting/rebuilding the same topology twice more.
-    final Iterable<List<OrientedEdge>> adjacency;
-    if (visibility != null) {
-      adjacency = visibility.materialEdges;
-    } else {
-      final wireEdges = <String, List<OrientedEdge>>{};
-      for (final face in faces) {
-        for (final loop in face.boundaries) {
-          for (var i = 0; i < loop.length; i++) {
-            final a = loop[i], b = loop[(i + 1) % loop.length];
-            wireEdges.putIfAbsent(
-              edgeKey(a, b),
-              () => [OrientedEdge(a, b, face, false)],
-            );
-          }
+  static Iterable<List<OrientedEdge>> _wireframeEdges(List<Face3> faces) {
+    final edges = <String, List<OrientedEdge>>{};
+    for (final face in faces) {
+      for (final loop in face.boundaries) {
+        for (var i = 0; i < loop.length; i++) {
+          final a = loop[i], b = loop[(i + 1) % loop.length];
+          edges.putIfAbsent(
+            edgeKey(a, b),
+            () => [OrientedEdge(a, b, face, false)],
+          );
         }
       }
-      adjacency = wireEdges.values;
     }
+    return edges.values;
+  }
+
+  static List<_Edge> _projectEdges(
+    Iterable<List<OrientedEdge>> adjacency,
+    _Projection projection,
+    RenderMode mode,
+  ) {
     final edges = <_Edge>[];
     for (final adjacent in adjacency) {
-      final originalA = adjacent.first.a;
-      var a = originalA, b = adjacent.first.b;
-      if (mode != RenderMode.wireframe) {
-        if (adjacent.every(
-          (e) => e.face.normal.dot(eye - e.face.vertices.first) <= 1e-7,
-        )) {
-          continue;
-        }
-        // Coplanar triangulation diagonals are not material edges.
-        if (adjacent.length == 2 &&
-            (adjacent[0].face.normal - adjacent[1].face.normal).length < 1e-7) {
-          continue;
-        }
-      }
-      final av = view(a), bv = view(b);
-      if (av.z < 0.2 && bv.z < 0.2) continue;
-      if (av.z < 0.2) a = a + (b - a) * ((0.2 - av.z) / (bv.z - av.z));
-      if (bv.z < 0.2) {
-        b = b + (originalA - b) * ((0.2 - bv.z) / (av.z - bv.z));
-      }
-      final start = project(view(a)), end = project(view(b));
-      final bounds = Rect.fromPoints(start, end).inflate(0.5);
-      if (!bounds.overlaps(viewport)) continue;
-      edges.add(_Edge(a, b, start, end));
+      final edge = _projectEdge(adjacent, projection, mode);
+      if (edge != null) edges.add(edge);
     }
-    final material = mode == RenderMode.wireframe
-        ? null
-        : MaterialGeometry(faces);
+    return edges;
+  }
+
+  static bool _suppressMaterialEdge(List<OrientedEdge> adjacent, V3 eye) {
+    if (adjacent.every(
+      (e) => e.face.normal.dot(eye - e.face.vertices.first) <= 1e-7,
+    )) {
+      return true;
+    }
+    // Coplanar triangulation diagonals are not material edges.
+    return adjacent.length == 2 &&
+        (adjacent[0].face.normal - adjacent[1].face.normal).length < 1e-7;
+  }
+
+  static _Edge? _projectEdge(
+    List<OrientedEdge> adjacent,
+    _Projection projection,
+    RenderMode mode,
+  ) {
+    final originalA = adjacent.first.a;
+    var a = originalA, b = adjacent.first.b;
+    if (mode != RenderMode.wireframe &&
+        _suppressMaterialEdge(adjacent, projection.eye)) {
+      return null;
+    }
+    final av = projection.view(a), bv = projection.view(b);
+    if (av.z < 0.2 && bv.z < 0.2) return null;
+    if (av.z < 0.2) a = a + (b - a) * ((0.2 - av.z) / (bv.z - av.z));
+    if (bv.z < 0.2) {
+      b = b + (originalA - b) * ((0.2 - bv.z) / (av.z - bv.z));
+    }
+    final start = projection.project(projection.view(a));
+    final end = projection.project(projection.view(b));
+    final bounds = Rect.fromPoints(start, end).inflate(0.5);
+    if (!bounds.overlaps(projection.viewport)) return null;
+    return _Edge(a, b, start, end);
+  }
+
+  static ({int visible, int hidden}) _drawEdges(
+    Canvas canvas,
+    _Projection projection,
+    List<_Edge> edges,
+    RenderMode mode,
+    QuantitativeVisibility? visibility,
+    MaterialGeometry? material,
+  ) {
     var visible = 0;
     var hidden = 0;
     final paint = Paint()
@@ -128,8 +168,12 @@ class CanvasRenderer {
       }
       final spans = traceMaterialEdge(visibility!, material!, edge.a, edge.b);
       for (final span in spans) {
-        final a = project(view(edge.a + (edge.b - edge.a) * span.start));
-        final b = project(view(edge.a + (edge.b - edge.a) * span.end));
+        final a = projection.project(
+          projection.view(edge.a + (edge.b - edge.a) * span.start),
+        );
+        final b = projection.project(
+          projection.view(edge.a + (edge.b - edge.a) * span.end),
+        );
         if (span.count == 0) {
           visible++;
           paint
@@ -148,13 +192,7 @@ class CanvasRenderer {
         }
       }
     }
-    canvas.restore();
-    return RenderStats(
-      faces: projectedFaces,
-      edges: edges.length,
-      visible: visible,
-      hidden: hidden,
-    );
+    return (visible: visible, hidden: hidden);
   }
 
   static List<V3> _clipNear(List<V3> vertices) {
@@ -204,4 +242,26 @@ class _Edge {
   final V3 a, b;
   final Offset start, end;
   const _Edge(this.a, this.b, this.start, this.end);
+}
+
+/// Camera basis shared by every projection in a single draw call.
+class _Projection {
+  final Camera3 camera;
+  final Rect viewport;
+  final V3 eye, forward, right, up;
+  _Projection(this.camera, this.viewport)
+    : eye = camera.position,
+      forward = camera.forward,
+      right = camera.right,
+      up = camera.up;
+
+  V3 view(V3 v) {
+    final p = v - eye;
+    return V3(p.dot(right), p.dot(up), p.dot(forward));
+  }
+
+  Offset project(V3 p) => Offset(
+    viewport.center.dx + p.x * camera.focal / p.z,
+    viewport.center.dy - p.y * camera.focal / p.z,
+  );
 }

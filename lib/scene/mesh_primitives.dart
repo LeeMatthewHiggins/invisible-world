@@ -17,6 +17,31 @@ void appendFace(
   );
 }
 
+/// Joins corresponding vertices of two rings in boundary order.
+void appendRingWalls(
+  List<Face3> out,
+  List<V3> first,
+  List<V3> second,
+  V3 inside, {
+  String tag = '',
+}) {
+  for (var i = 0; i < first.length; i++) {
+    final j = (i + 1) % first.length;
+    appendFace(
+      out,
+      [first[i], first[j], second[j], second[i]],
+      inside,
+      tag: tag,
+    );
+  }
+}
+
+/// Maps local coordinates into a translated, yaw-rotated mesh.
+V3 Function(double, double, double) yawTransform(V3 center, double rotation) {
+  final c = math.cos(rotation), s = math.sin(rotation);
+  return (x, y, z) => center + V3(x * c + z * s, y, -x * s + z * c);
+}
+
 void appendBox(List<Face3> out, V3 c, double w, double h, double d) {
   final x = w / 2, y = h / 2, z = d / 2;
   final v = [
@@ -69,10 +94,7 @@ void appendCylinder(
   final top = bottom.map((p) => p + V3(0, h, 0)).toList();
   final inside = base + V3(0, h * 0.5, 0);
   appendFace(out, top, inside);
-  for (var i = 0; i < sides; i++) {
-    final j = (i + 1) % sides;
-    appendFace(out, [bottom[i], bottom[j], top[j], top[i]], inside);
-  }
+  appendRingWalls(out, bottom, top, inside);
 }
 
 void appendCone(List<Face3> out, V3 base, double radius, double h, int sides) {
@@ -126,9 +148,7 @@ void appendOctahedron(List<Face3> out, V3 c, double r) {
 }
 
 void appendCoin(List<Face3> out, V3 center, double rotation) {
-  final c = math.cos(rotation), s = math.sin(rotation);
-  V3 transform(double x, double y, double z) =>
-      center + V3(x * c + z * s, y, -x * s + z * c);
+  final transform = yawTransform(center, rotation);
   final front = <V3>[], back = <V3>[];
   for (var i = 0; i < 8; i++) {
     final a = i * math.pi / 4;
@@ -137,10 +157,7 @@ void appendCoin(List<Face3> out, V3 center, double rotation) {
   }
   appendFace(out, front, center);
   appendFace(out, back, center);
-  for (var i = 0; i < 8; i++) {
-    final j = (i + 1) % 8;
-    appendFace(out, [front[i], front[j], back[j], back[i]], center);
-  }
+  appendRingWalls(out, front, back, center);
   out.add(
     Face3([
       transform(-0.035, -0.17, 0.057),
@@ -152,9 +169,7 @@ void appendCoin(List<Face3> out, V3 center, double rotation) {
 }
 
 void appendStar(List<Face3> out, V3 center, double rotation) {
-  final c = math.cos(rotation), s = math.sin(rotation);
-  V3 transform(double x, double y, double z) =>
-      center + V3(x * c + z * s, y, -x * s + z * c);
+  final transform = yawTransform(center, rotation);
   final ring = List.generate(10, (i) {
     final a = math.pi / 2 + i * math.pi / 5;
     final r = i.isEven ? 0.65 : 0.31;

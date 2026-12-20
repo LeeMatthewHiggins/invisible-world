@@ -49,6 +49,13 @@ flutter analyze
 flutter test
 ```
 
+Run the optional Dallow code-quality checks with version 0.4.0:
+
+```sh
+dart pub global activate dallow 0.4.0
+dart pub global run dallow:dallow analyze .
+```
+
 Create the production web bundle:
 
 ```sh

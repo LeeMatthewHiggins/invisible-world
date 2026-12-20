@@ -117,38 +117,50 @@ class DemoModel extends ChangeNotifier {
     final dt = elapsedSeconds.clamp(0.0, .05);
     time += dt;
     if (autoOrbit) yaw += dt * .22;
-    if (tab == DemoTab.playground) {
-      final held = keys;
-      final ix =
-          (held.contains(LogicalKeyboardKey.keyD) ||
-                  held.contains(LogicalKeyboardKey.arrowRight)
-              ? 1.0
-              : 0) -
-          (held.contains(LogicalKeyboardKey.keyA) ||
-                  held.contains(LogicalKeyboardKey.arrowLeft)
-              ? 1.0
-              : 0);
-      final iz =
-          (held.contains(LogicalKeyboardKey.keyW) ||
-                  held.contains(LogicalKeyboardKey.arrowUp)
-              ? 1.0
-              : 0) -
-          (held.contains(LogicalKeyboardKey.keyS) ||
-                  held.contains(LogicalKeyboardKey.arrowDown)
-              ? 1.0
-              : 0);
-      world.update(
-        dt,
-        ix * math.cos(yaw) - iz * math.sin(yaw),
-        -ix * math.sin(yaw) - iz * math.cos(yaw),
-        jump: held.contains(LogicalKeyboardKey.space),
-        sprint:
-            held.contains(LogicalKeyboardKey.shiftLeft) ||
-            held.contains(LogicalKeyboardKey.shiftRight),
-      );
-    }
+    if (tab == DemoTab.playground) _tickPlayground(dt);
     notifyListeners();
   }
+
+  void _tickPlayground(double dt) {
+    final held = keys;
+    final ix =
+        _keyPairStrength(
+          held,
+          LogicalKeyboardKey.keyD,
+          LogicalKeyboardKey.arrowRight,
+        ) -
+        _keyPairStrength(
+          held,
+          LogicalKeyboardKey.keyA,
+          LogicalKeyboardKey.arrowLeft,
+        );
+    final iz =
+        _keyPairStrength(
+          held,
+          LogicalKeyboardKey.keyW,
+          LogicalKeyboardKey.arrowUp,
+        ) -
+        _keyPairStrength(
+          held,
+          LogicalKeyboardKey.keyS,
+          LogicalKeyboardKey.arrowDown,
+        );
+    world.update(
+      dt,
+      ix * math.cos(yaw) - iz * math.sin(yaw),
+      -ix * math.sin(yaw) - iz * math.cos(yaw),
+      jump: held.contains(LogicalKeyboardKey.space),
+      sprint:
+          held.contains(LogicalKeyboardKey.shiftLeft) ||
+          held.contains(LogicalKeyboardKey.shiftRight),
+    );
+  }
+
+  double _keyPairStrength(
+    Set<LogicalKeyboardKey> held,
+    LogicalKeyboardKey letter,
+    LogicalKeyboardKey arrow,
+  ) => held.contains(letter) || held.contains(arrow) ? 1.0 : 0;
 
   void setHover(Offset position) {
     if (position == hover) return;
@@ -167,29 +179,26 @@ class DemoModel extends ChangeNotifier {
     probeRect = Rect.zero;
     tab = value;
     mode = tab == DemoTab.playground ? RenderMode.hiddenLine : RenderMode.qi;
-    if (tab == DemoTab.paper) {
-      scene = paperStep == PaperLesson.hiddenLines
-          ? LabScene.singleSolid
-          : LabScene.overlappingSolids;
-      mode = paperStep == PaperLesson.hiddenLines
-          ? RenderMode.wireframe
-          : RenderMode.qi;
-    }
+    if (tab == DemoTab.paper) _selectPaperScene();
     resetCamera();
     refresh();
   }
 
   void selectPaperStep(PaperLesson value) {
     paperStep = value;
-    scene = value == PaperLesson.hiddenLines
-        ? LabScene.singleSolid
-        : LabScene.overlappingSolids;
-    mode = value == PaperLesson.hiddenLines
-        ? RenderMode.wireframe
-        : RenderMode.qi;
+    _selectPaperScene();
     probe = .5;
     resetCamera();
     refresh();
+  }
+
+  void _selectPaperScene() {
+    scene = paperStep == PaperLesson.hiddenLines
+        ? LabScene.singleSolid
+        : LabScene.overlappingSolids;
+    mode = paperStep == PaperLesson.hiddenLines
+        ? RenderMode.wireframe
+        : RenderMode.qi;
   }
 
   void resetCamera() {
@@ -234,20 +243,32 @@ class DemoModel extends ChangeNotifier {
     }
     _keyboardKeys.add(k);
     if (event is! KeyDownEvent) return;
-    if (k == LogicalKeyboardKey.digit1) selectTab(DemoTab.playground);
-    if (k == LogicalKeyboardKey.digit2) selectTab(DemoTab.lab);
-    if (k == LogicalKeyboardKey.digit3) selectTab(DemoTab.paper);
-    if (k == LogicalKeyboardKey.keyR) reset();
-    if (k == LogicalKeyboardKey.keyP) paused = !paused;
-    if (k == LogicalKeyboardKey.keyC && tab == DemoTab.playground) {
-      followCamera = !followCamera;
-    }
-    if (k == LogicalKeyboardKey.keyV) {
+    _handleShortcut(k);
+  }
+
+  void _handleShortcut(LogicalKeyboardKey key) {
+    _selectTabShortcut(key);
+    _playbackShortcut(key);
+    if (key == LogicalKeyboardKey.keyV) {
       cycleRenderMode();
       return;
     }
-    if (k == LogicalKeyboardKey.escape) help = false;
+    if (key == LogicalKeyboardKey.escape) help = false;
     refresh();
+  }
+
+  void _selectTabShortcut(LogicalKeyboardKey key) {
+    if (key == LogicalKeyboardKey.digit1) selectTab(DemoTab.playground);
+    if (key == LogicalKeyboardKey.digit2) selectTab(DemoTab.lab);
+    if (key == LogicalKeyboardKey.digit3) selectTab(DemoTab.paper);
+  }
+
+  void _playbackShortcut(LogicalKeyboardKey key) {
+    if (key == LogicalKeyboardKey.keyR) reset();
+    if (key == LogicalKeyboardKey.keyP) paused = !paused;
+    if (key == LogicalKeyboardKey.keyC && tab == DemoTab.playground) {
+      followCamera = !followCamera;
+    }
   }
 
   void down(Offset p, int pointer) {

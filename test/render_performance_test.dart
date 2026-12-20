@@ -89,6 +89,113 @@ List<Face3> _oriented(List<Face3> faces, V3 eye) => [
       f,
 ];
 
+void _benchmarkCanvasRecording(bool underside, RenderMode mode, String name) {
+  final world = World(), renderer = CanvasRenderer();
+  final buildTimes = <int>[], drawTimes = <int>[];
+  var stats = const RenderStats();
+  for (var i = -_warmup; i < _samples; i++) {
+    world.update(1 / 60, 0, 0);
+    final timer = Stopwatch()..start();
+    final faces = world.faces;
+    final buildUs = timer.elapsedMicroseconds;
+    final recorder = PictureRecorder(), camera = _camera(underside, i);
+    final canvas = Canvas(recorder);
+    timer.reset();
+    stats = renderer.draw(canvas, _viewport, faces, camera, mode);
+    final picture = recorder.endRecording();
+    final drawUs = timer.elapsedMicroseconds;
+    picture.dispose();
+    if (i >= 0) {
+      buildTimes.add(buildUs);
+      drawTimes.add(drawUs);
+    }
+  }
+  _report(name, 'world_faces', buildTimes);
+  _report(name, 'canvas_record', drawTimes, {
+    'faces': stats.faces,
+    'edges': stats.edges,
+    'visible': stats.visible,
+    'hidden': stats.hidden,
+  });
+  expect(stats.faces, greaterThan(0));
+}
+
+void _benchmarkWholeDemo(bool underside, RenderMode mode, String name) {
+  final model = DemoModel();
+  if (underside) {
+    model.inspectUnderside();
+  }
+  model.selectMode(mode);
+  final painter = DemoPainter(model), wholeTimes = <int>[];
+  for (var i = -_warmup; i < _samples; i++) {
+    model.yaw = (underside ? .09599310885968812 : .42) + i * .003;
+    if (!underside) model.tick(1 / 60);
+    final recorder = PictureRecorder(), timer = Stopwatch()..start();
+    painter.paint(Canvas(recorder), const Size(951, 610));
+    final picture = recorder.endRecording();
+    final elapsed = timer.elapsedMicroseconds;
+    picture.dispose();
+    if (i >= 0) wholeTimes.add(elapsed);
+  }
+  _report(
+    name,
+    underside ? 'whole_demo_paused_orbit' : 'whole_demo_animated',
+    wholeTimes,
+  );
+  model.dispose();
+}
+
+void _benchmarkVisibilityPipeline(bool underside) {
+  // Public preparation/solver APIs, all front material edges, no viewport
+  // culling. traceMaterialEdge includes partitioning; cuts are also timed
+  // separately to distinguish preparation overhead from QI propagation.
+  final world = World();
+  final prepTimes = <int>[],
+      setupTimes = <int>[],
+      cutTimes = <int>[],
+      traceTimes = <int>[];
+  var spanCount = 0, edgeCount = 0;
+  for (var i = -_warmup; i < _samples; i++) {
+    world.update(1 / 60, 0, 0);
+    final eye = _camera(underside, i).position;
+    final faces = _oriented(world.faces, eye);
+    final edges = _materialEdges(faces, eye);
+    final timer = Stopwatch()..start();
+    final material = MaterialGeometry(faces);
+    final prepUs = timer.elapsedMicroseconds;
+    timer.reset();
+    final visibility = QuantitativeVisibility(faces, eye);
+    final setupUs = timer.elapsedMicroseconds;
+    timer.reset();
+    for (final e in edges) {
+      material.cuts(e.$1, e.$2);
+    }
+    final cutUs = timer.elapsedMicroseconds;
+    timer.reset();
+    spanCount = 0;
+    for (final e in edges) {
+      spanCount += traceMaterialEdge(visibility, material, e.$1, e.$2).length;
+    }
+    final traceUs = timer.elapsedMicroseconds;
+    edgeCount = edges.length;
+    if (i >= 0) {
+      prepTimes.add(prepUs);
+      setupTimes.add(setupUs);
+      cutTimes.add(cutUs);
+      traceTimes.add(traceUs);
+    }
+  }
+  final name = '${underside ? 'underside' : 'above'}/pipeline';
+  _report(name, 'material_prepare', prepTimes);
+  _report(name, 'visibility_setup', setupTimes);
+  _report(name, 'all_edge_cuts', cutTimes);
+  _report(name, 'all_edge_trace_including_cuts', traceTimes, {
+    'edges': edgeCount,
+    'spans': spanCount,
+  });
+  expect(spanCount, greaterThan(0));
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('opt-in actual-world rendering benchmark', () {
@@ -98,112 +205,11 @@ void main() {
         RenderMode.hiddenLine,
         RenderMode.qi,
       ]) {
-        final world = World(), renderer = CanvasRenderer();
-        final buildTimes = <int>[], drawTimes = <int>[];
-        var stats = const RenderStats();
-        for (var i = -_warmup; i < _samples; i++) {
-          world.update(1 / 60, 0, 0);
-          final timer = Stopwatch()..start();
-          final faces = world.faces;
-          final buildUs = timer.elapsedMicroseconds;
-          final recorder = PictureRecorder(), camera = _camera(underside, i);
-          final canvas = Canvas(recorder);
-          timer.reset();
-          stats = renderer.draw(canvas, _viewport, faces, camera, mode);
-          final picture = recorder.endRecording();
-          final drawUs = timer.elapsedMicroseconds;
-          picture.dispose();
-          if (i >= 0) {
-            buildTimes.add(buildUs);
-            drawTimes.add(drawUs);
-          }
-        }
         final name = '${underside ? 'underside' : 'above'}/${mode.name}';
-        _report(name, 'world_faces', buildTimes);
-        _report(name, 'canvas_record', drawTimes, {
-          'faces': stats.faces,
-          'edges': stats.edges,
-          'visible': stats.visible,
-          'hidden': stats.hidden,
-        });
-        expect(stats.faces, greaterThan(0));
-
-        final model = DemoModel();
-        if (underside) {
-          model.inspectUnderside();
-        }
-        model.selectMode(mode);
-        final painter = DemoPainter(model), wholeTimes = <int>[];
-        for (var i = -_warmup; i < _samples; i++) {
-          model.yaw = (underside ? .09599310885968812 : .42) + i * .003;
-          if (!underside) model.tick(1 / 60);
-          final recorder = PictureRecorder(), timer = Stopwatch()..start();
-          painter.paint(Canvas(recorder), const Size(951, 610));
-          final picture = recorder.endRecording();
-          final elapsed = timer.elapsedMicroseconds;
-          picture.dispose();
-          if (i >= 0) wholeTimes.add(elapsed);
-        }
-        _report(
-          name,
-          underside ? 'whole_demo_paused_orbit' : 'whole_demo_animated',
-          wholeTimes,
-        );
-        model.dispose();
+        _benchmarkCanvasRecording(underside, mode, name);
+        _benchmarkWholeDemo(underside, mode, name);
       }
-      // Public preparation/solver APIs, all front material edges, no viewport
-      // culling. traceMaterialEdge includes partitioning; cuts are also timed
-      // separately to distinguish preparation overhead from QI propagation.
-      final world = World();
-      final prepTimes = <int>[],
-          setupTimes = <int>[],
-          cutTimes = <int>[],
-          traceTimes = <int>[];
-      var spanCount = 0, edgeCount = 0;
-      for (var i = -_warmup; i < _samples; i++) {
-        world.update(1 / 60, 0, 0);
-        final eye = _camera(underside, i).position;
-        final faces = _oriented(world.faces, eye);
-        final edges = _materialEdges(faces, eye);
-        final timer = Stopwatch()..start();
-        final material = MaterialGeometry(faces);
-        final prepUs = timer.elapsedMicroseconds;
-        timer.reset();
-        final visibility = QuantitativeVisibility(faces, eye);
-        final setupUs = timer.elapsedMicroseconds;
-        timer.reset();
-        for (final e in edges) {
-          material.cuts(e.$1, e.$2);
-        }
-        final cutUs = timer.elapsedMicroseconds;
-        timer.reset();
-        spanCount = 0;
-        for (final e in edges) {
-          spanCount += traceMaterialEdge(
-            visibility,
-            material,
-            e.$1,
-            e.$2,
-          ).length;
-        }
-        final traceUs = timer.elapsedMicroseconds;
-        edgeCount = edges.length;
-        if (i >= 0) {
-          prepTimes.add(prepUs);
-          setupTimes.add(setupUs);
-          cutTimes.add(cutUs);
-          traceTimes.add(traceUs);
-        }
-      }
-      final name = '${underside ? 'underside' : 'above'}/pipeline';
-      _report(name, 'material_prepare', prepTimes);
-      _report(name, 'visibility_setup', setupTimes);
-      _report(name, 'all_edge_cuts', cutTimes);
-      _report(name, 'all_edge_trace_including_cuts', traceTimes, {
-        'edges': edgeCount,
-        'spans': spanCount,
-      });
-      expect(spanCount, greaterThan(0));
+      _benchmarkVisibilityPipeline(underside);
     }
   }, skip: !_enabled);
 }
