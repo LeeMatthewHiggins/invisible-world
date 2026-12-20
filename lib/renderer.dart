@@ -65,14 +65,15 @@ class CanvasRenderer {
 
   static int _countProjectedFaces(List<Face3> faces, _Projection projection) {
     var count = 0;
+    final view = projection.view, project = projection.project;
     for (final face in faces) {
       if (face.vertices.length < 3) continue;
       final facing =
           face.normal.dot(projection.eye - face.vertices.first) > 1e-7;
       if (!facing && !face.doubleSided) continue;
-      final vertices = _clipNear(face.vertices.map(projection.view).toList());
+      final vertices = _clipNear(face.vertices.map(view).toList());
       if (vertices.length < 3) continue;
-      final points = vertices.map(projection.project).toList();
+      final points = vertices.map(project).toList();
       final bounds = _bounds(points);
       if (!bounds.overlaps(projection.viewport)) continue;
       count++;

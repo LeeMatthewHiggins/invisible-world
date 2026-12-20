@@ -178,6 +178,11 @@ BoundaryLocation locateInFace(V3 point, Face3 face) {
   for (final boundary in projected.boundaries) {
     var a = boundary.last;
     for (final b in boundary) {
+      // Strict rejection retains endpoint and horizontal-boundary cases.
+      if (_edgeMissesRay(a, b, p)) {
+        a = b;
+        continue;
+      }
       final crossing = _pointCrossing(a, b, p);
       if (crossing == _RayCrossing.boundary) return BoundaryLocation.boundary;
       if (crossing == _RayCrossing.crosses) parity = !parity;
@@ -209,7 +214,14 @@ BoundaryLocation locateInFaceLimit(V3 point, V3 direction, Face3 face) {
   for (final boundary in projected.boundaries) {
     var a = boundary.last;
     for (final b in boundary) {
-      final crossing = _limitCrossing(a, b, p, d);
+      // Equality uses the direction sign, never a sampled epsilon.
+      final aY = _limitCompare(p.y, d.y, a.y);
+      final bY = _limitCompare(p.y, d.y, b.y);
+      if (_edgeMissesLimitRay(a, b, p, d, aY, bY)) {
+        a = b;
+        continue;
+      }
+      final crossing = _limitCrossing(a, b, p, d, aY, bY);
       if (crossing == _RayCrossing.boundary) return BoundaryLocation.boundary;
       if (crossing == _RayCrossing.crosses) parity = !parity;
       a = b;
@@ -233,8 +245,6 @@ bool _outsideLimitBounds(_Point2 p, _Point2 d, _FaceProjection bounds) =>
     _limitCompare(p.y, d.y, bounds.maxY) > 0;
 
 _RayCrossing _pointCrossing(_Point2 a, _Point2 b, _Point2 p) {
-  // Strict rejection retains endpoint and horizontal-boundary cases.
-  if (_edgeMissesRay(a, b, p)) return _RayCrossing.none;
   final side = _orientation(a, b, p);
   if (side == 0 && _withinSegmentBounds(a, b, p)) {
     return _RayCrossing.boundary;
@@ -253,11 +263,14 @@ bool _withinSegmentBounds(_Point2 a, _Point2 b, _Point2 p) =>
     p.y >= math.min(a.y, b.y) &&
     p.y <= math.max(a.y, b.y);
 
-_RayCrossing _limitCrossing(_Point2 a, _Point2 b, _Point2 p, _Point2 d) {
-  // Equality uses the direction sign, never a sampled epsilon.
-  final aY = _limitCompare(p.y, d.y, a.y);
-  final bY = _limitCompare(p.y, d.y, b.y);
-  if (_edgeMissesLimitRay(a, b, p, d, aY, bY)) return _RayCrossing.none;
+_RayCrossing _limitCrossing(
+  _Point2 a,
+  _Point2 b,
+  _Point2 p,
+  _Point2 d,
+  int aY,
+  int bY,
+) {
   final constant = _orientation(a, b, p);
   final derivative = constant == 0 ? _directionOrientation(a, b, d) : 0;
   final side = constant != 0 ? constant : derivative;
