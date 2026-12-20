@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'geometry.dart';
 import 'scene/colliders.dart';
@@ -15,8 +14,8 @@ class Coin {
   Coin(this.position);
 }
 
-/// A small, original running and jumping playground. All meshes are lists of
-/// Canvas polygons; there is no 3D engine or graphics package behind this world.
+/// A running and jumping scene built from oriented planar faces for the
+/// quantitative-invisibility solver.
 class World {
   V3 player = const V3(0, 0, 5);
   double facing = math.pi;
@@ -38,7 +37,6 @@ class World {
     double step,
     double speed,
     bool grounded,
-    bool won,
   })?
   _cachedMeshState;
   List<(Coin, bool)> _cachedCoinState = const [];
@@ -207,7 +205,6 @@ class World {
       step: _step,
       speed: _speed,
       grounded: grounded,
-      won: won,
     );
     var sameCoins = _cachedCoinState.length == coins.length;
     if (sameCoins) {
@@ -233,34 +230,7 @@ class World {
       result,
       goal + V3(0, 0.22 * math.sin(time * 1.8), 0),
       time * 0.7,
-      won ? const Color(0xffe6fff6) : const Color(0xffffd66b),
     );
-    // A soft polygonal contact shadow follows the explorer.
-    double floor = 0;
-    for (final p in platforms) {
-      if (p.contains(player.x, player.z) && p.top <= player.y + 0.1) {
-        floor = math.max(floor, p.top);
-      }
-    }
-    for (final pipe in pipes) {
-      if (pipe.supportsRim(player.x, player.z) && pipe.top <= player.y + .1) {
-        floor = math.max(floor, pipe.top);
-      } else if (pipe.insideMouth(player.x, player.z) &&
-          Pipe.floorHeight <= player.y + .1) {
-        floor = math.max(floor, Pipe.floorHeight);
-      }
-    }
-    if (_onIsland(player.x, player.z)) {
-      appendDisc(
-        result,
-        V3(player.x, floor + 0.022, player.z),
-        0.40 + math.min(0.35, (player.y - floor) * 0.07),
-        const Color(0x44333c40),
-        12,
-        unlit: true,
-        tag: 'shadow',
-      );
-    }
     appendExplorer(
       result,
       player: player,
@@ -279,7 +249,6 @@ class World {
           V3(-2.2, 5.55, -4.65 + wave),
           V3(-2.2, 5.05, -4.65 + wave),
         ],
-        const Color(0xffffb95b),
         doubleSided: true,
         tag: 'flag',
       ),

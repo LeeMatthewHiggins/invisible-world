@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'geometry.dart';
 import 'demo_selection.dart';
 
@@ -6,29 +5,14 @@ import 'demo_selection.dart';
 List<Face3> labScene(LabScene scene) {
   if (scene == LabScene.empty) return [];
   if (scene == LabScene.rotatingCube) {
-    return boxFaces(
-      const V3(0, 0, 1.5),
-      const V3(2.4, 2.4, 2.4),
-      const Color(0xff6edac6),
-    );
+    return boxFaces(const V3(0, 0, 1.5), const V3(2.4, 2.4, 2.4));
   }
-  final first = boxFaces(
-    const V3(-.7, 0, 1.5),
-    const V3(2.6, 2.4, 1),
-    const Color(0xff6edac6),
-  );
+  final first = boxFaces(const V3(-.7, 0, 1.5), const V3(2.6, 2.4, 1));
   if (scene == LabScene.singleSolid) return first;
-  return [
-    ...first,
-    ...boxFaces(
-      const V3(.55, 0, 4.5),
-      const V3(2.1, 2.8, 1),
-      const Color(0xffb6a2f5),
-    ),
-  ];
+  return [...first, ...boxFaces(const V3(.55, 0, 4.5), const V3(2.1, 2.8, 1))];
 }
 
-List<Face3> boxFaces(V3 c, V3 size, Color color) {
+List<Face3> boxFaces(V3 c, V3 size) {
   final x = c.x,
       y = c.y,
       z = c.z,
@@ -44,12 +28,12 @@ List<Face3> boxFaces(V3 c, V3 size, Color color) {
       k = V3(x - w, y + h, z + d),
       l = V3(x + w, y + h, z + d);
   return [
-    Face3([a, e, f, b], color),
-    Face3([g, j, l, k], color),
-    Face3([a, g, k, e], color),
-    Face3([b, f, l, j], color),
-    Face3([e, k, l, f], color),
-    Face3([a, b, j, g], color),
+    Face3([a, e, f, b]),
+    Face3([g, j, l, k]),
+    Face3([a, g, k, e]),
+    Face3([b, f, l, j]),
+    Face3([e, k, l, f]),
+    Face3([a, b, j, g]),
   ];
 }
 

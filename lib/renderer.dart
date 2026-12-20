@@ -2,14 +2,12 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'geometry.dart';
 import 'material_geometry.dart';
-import 'shading/face_order.dart';
 import 'visibility/quantitative_visibility.dart';
 import 'visibility/topology.dart';
 
 export 'visibility/quantitative_visibility.dart';
 
 class CanvasRenderer {
-  final _shadedOrdering = ShadedFaceOrdering();
   static const visibleColor = Color(0xff72f4d0);
   static const onceHiddenColor = Color(0xffff997e);
   static const twiceHiddenColor = Color(0xffb29dff);
@@ -21,18 +19,13 @@ class CanvasRenderer {
     Camera3 camera,
     RenderMode mode,
   ) {
-    if (mode != RenderMode.shaded) {
-      faces = faces.where((f) => f.tag != 'shadow').toList();
-    }
     faces = [
       for (final f in faces)
         if (f.doubleSided &&
             f.normal.dot(camera.position - f.vertices.first) < 0)
           Face3(
             f.vertices.reversed.toList(),
-            f.color,
             holes: [for (final h in f.holes) h.reversed.toList()],
-            unlit: f.unlit,
             tag: f.tag,
           )
         else
@@ -40,7 +33,7 @@ class CanvasRenderer {
     ];
     canvas.save();
     canvas.clipRect(viewport);
-    final projected = <Face3>[];
+    var projectedFaces = 0;
     final eye = camera.position;
     final forward = camera.forward;
     final right = camera.right;
@@ -64,58 +57,7 @@ class CanvasRenderer {
       final points = vertices.map(project).toList();
       final bounds = _bounds(points);
       if (!bounds.overlaps(viewport)) continue;
-      projected.add(face);
-    }
-
-    if (mode == RenderMode.shaded) {
-      final ordered = _shadedOrdering.order(projected, eye);
-      Path projectLoops(List<List<V3>> loops) {
-        final path = Path()..fillType = PathFillType.evenOdd;
-        for (final loop in loops) {
-          final clipped = _clipNear(loop.map(view).toList());
-          if (clipped.length >= 3) {
-            path.addPolygon(clipped.map(project).toList(), true);
-          }
-        }
-        return path;
-      }
-
-      final sourcePaths = <Face3, Path>{};
-      final light = const V3(-0.45, 0.85, 0.6).normalized;
-      final paint = Paint()..isAntiAlias = true;
-      for (final face in ordered) {
-        final path = sourcePaths.putIfAbsent(
-          face.source,
-          () => projectLoops(face.source.boundaries),
-        );
-        canvas.save();
-        // Split boundaries are mathematical partitions, not material edges.
-        // A hard clip avoids alpha seams between pieces of the same surface;
-        // only the original face path receives the antialiased fill/stroke.
-        canvas.clipPath(projectLoops(face.loops), doAntiAlias: false);
-        var normal = face.source.normal;
-        if (normal.dot(eye - face.source.center) < 0) normal = normal * -1;
-        final brightness = face.source.unlit
-            ? 1.0
-            : 0.71 + math.max(0, normal.dot(light)) * 0.34;
-        final base = face.source.color;
-        paint.color = Color.from(
-          alpha: base.a,
-          red: (base.r * brightness).clamp(0.0, 1.0),
-          green: (base.g * brightness).clamp(0.0, 1.0),
-          blue: (base.b * brightness).clamp(0.0, 1.0),
-        );
-        paint.style = PaintingStyle.fill;
-        canvas.drawPath(path, paint);
-        // A matching hairline seals subpixel seams without a wireframe look.
-        paint
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.45;
-        canvas.drawPath(path, paint);
-        canvas.restore();
-      }
-      canvas.restore();
-      return RenderStats(faces: projected.length);
+      projectedFaces++;
     }
 
     final visibility = mode == RenderMode.wireframe
@@ -166,7 +108,7 @@ class CanvasRenderer {
       final start = project(view(a)), end = project(view(b));
       final bounds = Rect.fromPoints(start, end).inflate(0.5);
       if (!bounds.overlaps(viewport)) continue;
-      edges.add(_Edge(a, b, start, end, bounds));
+      edges.add(_Edge(a, b, start, end));
     }
     final material = mode == RenderMode.wireframe
         ? null
@@ -208,7 +150,7 @@ class CanvasRenderer {
     }
     canvas.restore();
     return RenderStats(
-      faces: projected.length,
+      faces: projectedFaces,
       edges: edges.length,
       visible: visible,
       hidden: hidden,
@@ -261,6 +203,5 @@ class CanvasRenderer {
 class _Edge {
   final V3 a, b;
   final Offset start, end;
-  final Rect bounds;
-  const _Edge(this.a, this.b, this.start, this.end, this.bounds);
+  const _Edge(this.a, this.b, this.start, this.end);
 }

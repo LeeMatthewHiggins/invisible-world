@@ -67,12 +67,15 @@ void main() {
     expect(identical(first, world.faces), isTrue);
     world.player = V3(world.player.x, world.player.y, world.player.z);
     expect(identical(first, world.faces), isTrue);
+    // Winning changes the HUD, not the geometry of the line-drawn star.
+    world.won = true;
+    expect(identical(first, world.faces), isTrue);
     expect(() => first.clear(), throwsUnsupportedError);
     expect(world.faces, isNotEmpty);
   });
 
   test(
-    'every externally mutable render input invalidates a world snapshot',
+    'every externally mutable mesh input invalidates a world snapshot',
     () {
       final world = World();
       var previous = world.faces;
@@ -81,7 +84,6 @@ void main() {
         () => world.player = world.player + const V3(.1, .2, .3),
         () => world.facing += .2,
         () => world.grounded = false,
-        () => world.won = true,
         () => world.coins.first.collected = true,
         () => world.coins[1] = Coin(const V3(2, 1, 2)),
         () => world.coins.add(Coin(const V3(3, 1, 3))),

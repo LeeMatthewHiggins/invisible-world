@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/geometry.dart';
@@ -8,12 +7,8 @@ import 'package:invisible_world/world.dart';
 
 import 'geometry_contract_test.dart' as audit;
 
-Face3 squareX(double x) => Face3([
-  V3(x, -1, -1),
-  V3(x, 1, -1),
-  V3(x, 1, 1),
-  V3(x, -1, 1),
-], const Color(0xffffffff));
+Face3 squareX(double x) =>
+    Face3([V3(x, -1, -1), V3(x, 1, -1), V3(x, 1, 1), V3(x, -1, 1)]);
 
 void main() {
   test(
@@ -40,8 +35,8 @@ void main() {
   test('face subdivision leaves the geometric cut set unchanged', () {
     final f = squareX(.25), v = f.vertices;
     final triangles = [
-      Face3([v[0], v[1], v[2]], f.color),
-      Face3([v[0], v[2], v[3]], f.color),
+      Face3([v[0], v[1], v[2]]),
+      Face3([v[0], v[2], v[3]]),
     ];
     const a = V3(-2, 0, 0), b = V3(2, 0, 0);
     expect(
@@ -63,7 +58,6 @@ void main() {
   test('a hole is empty space, not a cut through an opaque face', () {
     final f = Face3(
       const [V3(-2, -2, 0), V3(2, -2, 0), V3(2, 2, 0), V3(-2, 2, 0)],
-      const Color(0xffffffff),
       holes: const [
         [V3(-1, -1, 0), V3(-1, 1, 0), V3(1, 1, 0), V3(1, -1, 0)],
       ],
@@ -87,12 +81,7 @@ void main() {
     );
     final lowA = V3(a.x * .89, -2.4, a.z * .89),
         lowB = V3(b.x * .89, -2.62, b.z * .89);
-    final warped = Face3([
-      V3(a.x, -.24, a.z),
-      V3(b.x, -.24, b.z),
-      lowB,
-      lowA,
-    ], const Color(0xffffffff));
+    final warped = Face3([V3(a.x, -.24, a.z), V3(b.x, -.24, b.z), lowB, lowA]);
     expect(audit.planeError(warped), greaterThan(.05));
     expect(() => MaterialGeometry([warped]), throwsArgumentError);
   });

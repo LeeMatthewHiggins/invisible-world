@@ -1,13 +1,11 @@
-import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/geometry.dart';
 import 'package:invisible_world/paper_membership.dart';
 
-const color = Color(0xffffffff);
 Face3 polygon(
   List<(double, double)> points, {
   List<List<V3>> holes = const [],
-}) => Face3([for (final p in points) V3(p.$1, p.$2, 0)], color, holes: holes);
+}) => Face3([for (final p in points) V3(p.$1, p.$2, 0)], holes: holes);
 
 void main() {
   test(
@@ -131,7 +129,7 @@ void main() {
       V3(2, 2, 0),
       V3(2, 2, 2),
       V3(2, 0, 2),
-    ], color);
+    ]);
     expect(
       locateInFaceLimit(const V3(2, 0, 0), const V3(0, 1, 1), face),
       BoundaryLocation.inside,
@@ -189,7 +187,7 @@ void main() {
   test('membership does not depend on winding or dominant projection axis', () {
     const points = [V3(2, 0, 0), V3(2, 2, 0), V3(2, 2, 2), V3(2, 0, 2)];
     for (final loop in [points, points.reversed.toList()]) {
-      final face = Face3(loop, color);
+      final face = Face3(loop);
       expect(locateInFace(const V3(2, 1, 1), face), BoundaryLocation.inside);
       expect(locateInFace(const V3(2, 3, 1), face), BoundaryLocation.outside);
     }

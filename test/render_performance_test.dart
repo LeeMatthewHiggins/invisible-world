@@ -79,17 +79,14 @@ List<(V3, V3)> _materialEdges(List<Face3> faces, V3 eye) {
 
 List<Face3> _oriented(List<Face3> faces, V3 eye) => [
   for (final f in faces)
-    if (f.tag != 'shadow')
-      if (f.doubleSided && f.normal.dot(eye - f.vertices.first) < 0)
-        Face3(
-          f.vertices.reversed.toList(),
-          f.color,
-          holes: [for (final h in f.holes) h.reversed.toList()],
-          unlit: f.unlit,
-          tag: f.tag,
-        )
-      else
-        f,
+    if (f.doubleSided && f.normal.dot(eye - f.vertices.first) < 0)
+      Face3(
+        f.vertices.reversed.toList(),
+        holes: [for (final h in f.holes) h.reversed.toList()],
+        tag: f.tag,
+      )
+    else
+      f,
 ];
 
 void main() {
@@ -97,7 +94,7 @@ void main() {
   test('opt-in actual-world rendering benchmark', () {
     for (final underside in [false, true]) {
       for (final mode in [
-        RenderMode.shaded,
+        RenderMode.wireframe,
         RenderMode.hiddenLine,
         RenderMode.qi,
       ]) {
@@ -131,11 +128,11 @@ void main() {
         });
         expect(stats.faces, greaterThan(0));
 
-        final model = DemoModel()..mode = mode;
+        final model = DemoModel();
         if (underside) {
           model.inspectUnderside();
-          model.mode = mode;
         }
+        model.selectMode(mode);
         final painter = DemoPainter(model), wholeTimes = <int>[];
         for (var i = -_warmup; i < _samples; i++) {
           model.yaw = (underside ? .09599310885968812 : .42) + i * .003;

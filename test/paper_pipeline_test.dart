@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
@@ -9,8 +8,6 @@ import 'package:invisible_world/renderer.dart';
 import 'package:invisible_world/world.dart';
 
 import 'visibility_oracle_test.dart' show rotatedBox;
-
-const white = Color(0xffffffff);
 
 String _point(V3 p) =>
     '${p.x == 0 ? 0 : p.x},${p.y == 0 ? 0 : p.y},${p.z == 0 ? 0 : p.z}';
@@ -115,17 +112,14 @@ bool _containsByAngles(V3 point, Face3 face) {
 
 List<Face3> _orientedPhysicalFaces(List<Face3> input, V3 eye) => [
   for (final f in input)
-    if (f.tag != 'shadow')
-      if (f.doubleSided && f.normal.dot(eye - f.vertices.first) < 0)
-        Face3(
-          f.vertices.reversed.toList(),
-          f.color,
-          holes: [for (final h in f.holes) h.reversed.toList()],
-          unlit: f.unlit,
-          tag: f.tag,
-        )
-      else
-        f,
+    if (f.doubleSided && f.normal.dot(eye - f.vertices.first) < 0)
+      Face3(
+        f.vertices.reversed.toList(),
+        holes: [for (final h in f.holes) h.reversed.toList()],
+        tag: f.tag,
+      )
+    else
+      f,
 ];
 
 void _assertSpans(
@@ -163,7 +157,7 @@ void main() {
         V3(-1, -1, 5),
         V3(-1, 2, 5),
         V3(-2, 2, 5),
-      ], white);
+      ]);
       const eye = V3(0, 0, 10), a = V3(-3.1, .8, 0), b = V3(-2.9, 1.2, 0);
       final spans = traceMaterialEdge(
         QuantitativeVisibility([f], eye),
@@ -181,7 +175,6 @@ void main() {
     () {
       final f = Face3(
         const [V3(-2, -1, 5), V3(2, -1, 5), V3(2, 1, 5), V3(-2, 1, 5)],
-        white,
         holes: const [
           [V3(-.5, -.5, 5), V3(-.5, .5, 5), V3(.5, .5, 5), V3(.5, -.5, 5)],
         ],
@@ -200,7 +193,7 @@ void main() {
 
   test('two front sheets only 4e-7 apart remain separate occluders', () {
     Face3 sheet(double z) =>
-        Face3([V3(-1, -1, z), V3(1, -1, z), V3(1, 1, z), V3(-1, 1, z)], white);
+        Face3([V3(-1, -1, z), V3(1, -1, z), V3(1, 1, z), V3(-1, 1, z)]);
     final faces = [sheet(5), sheet(5.0000004)];
     const eye = V3(0, 0, 10), a = V3(-3, .1, 0), b = V3(3, .1, 0);
     final spans = traceMaterialEdge(

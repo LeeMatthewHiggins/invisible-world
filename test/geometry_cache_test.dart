@@ -1,11 +1,7 @@
-import 'dart:ui';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/geometry.dart';
 import 'package:invisible_world/material_geometry.dart';
 import 'package:invisible_world/paper_membership.dart';
-
-const _white = Color(0xffffffff);
 
 void main() {
   test(
@@ -24,7 +20,7 @@ void main() {
         const V3(3, 1, 0),
       ];
       final holes = [hole];
-      final face = Face3(outer, _white, holes: holes);
+      final face = Face3(outer, holes: holes);
       validatePlanarFace(face);
       final roundoff = faceRoundoff(face);
       final normal = face.normal;
@@ -60,7 +56,6 @@ void main() {
   test('published boundary lists reject mutation at every level', () {
     final face = Face3(
       const [V3(0, 0, 0), V3(4, 0, 0), V3(0, 4, 0)],
-      _white,
       holes: const [
         [V3(1, 1, 0), V3(1, 2, 0), V3(2, 1, 0)],
       ],
@@ -84,7 +79,7 @@ void main() {
           V3(scale, scale, 0),
           V3(0, scale, 0),
         ];
-        final face = Face3(reversed ? loop.reversed.toList() : loop, _white);
+        final face = Face3(reversed ? loop.reversed.toList() : loop);
         expect(
           locateInFace(V3(scale / 2, scale / 2, 0), face),
           BoundaryLocation.inside,
@@ -115,7 +110,7 @@ void main() {
       V3(2, 0, 0),
       V3(2, 2, 0),
       V3(0, 2, 0),
-    ], _white);
+    ]);
     for (final x in [0.0, -0.0]) {
       for (final y in [0.0, -0.0]) {
         expect(locateInFace(V3(x, y, 0), face), BoundaryLocation.boundary);
@@ -140,7 +135,6 @@ void main() {
     () {
       final face = Face3(
         const [V3(0, 0, 0), V3(4, 0, 0), V3(4, 4, 0), V3(0, 4, 0)],
-        _white,
         holes: const [
           [V3(1, 1, 0), V3(1, 3, 0), V3(3, 3, 0), V3(3, 1, 0)],
         ],
@@ -188,7 +182,6 @@ void main() {
       // to the supplied loops. Its broad phase must not change that result.
       final face = Face3(
         const [V3(0, 0, 0), V3(2, 0, 0), V3(2, 2, 0), V3(0, 2, 0)],
-        _white,
         holes: const [
           [V3(3, 3, 0), V3(3, 4, 0), V3(4, 4, 0), V3(4, 3, 0)],
         ],

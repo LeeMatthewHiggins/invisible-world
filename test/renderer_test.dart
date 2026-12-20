@@ -1,12 +1,9 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/geometry.dart';
 import 'package:invisible_world/renderer.dart';
 import 'support/legacy_interval_visibility.dart';
-
-const white = Color(0xffffffff);
 
 List<Face3> box(double x, double y, double z, double w, double h, double d) {
   final a = V3(x - w / 2, y - h / 2, z - d / 2),
@@ -18,19 +15,19 @@ List<Face3> box(double x, double y, double z, double w, double h, double d) {
   final i = V3(x + w / 2, y + h / 2, z + d / 2),
       j = V3(x - w / 2, y + h / 2, z + d / 2);
   return [
-    Face3([a, e, c, b], white),
-    Face3([f, g, i, j], white),
-    Face3([a, f, j, e], white),
-    Face3([b, c, i, g], white),
-    Face3([a, b, g, f], white),
-    Face3([e, j, i, c], white),
+    Face3([a, e, c, b]),
+    Face3([f, g, i, j]),
+    Face3([a, f, j, e]),
+    Face3([b, c, i, g]),
+    Face3([a, b, g, f]),
+    Face3([e, j, i, c]),
   ];
 }
 
 List<Face3> triangulate(List<Face3> faces) => [
   for (final f in faces)
     for (var i = 1; i < f.vertices.length - 1; i++)
-      Face3([f.vertices[0], f.vertices[i], f.vertices[i + 1]], f.color),
+      Face3([f.vertices[0], f.vertices[i], f.vertices[i + 1]]),
 ];
 
 // Independent reference: intersect the eye-to-point ray with each front-facing
@@ -160,7 +157,7 @@ void main() {
         );
         final faces = [
           for (final f in box(0, 0, 4, 2, 2, 2))
-            Face3(f.vertices.map(rotate).toList(), white),
+            Face3(f.vertices.map(rotate).toList()),
         ];
         final trace = QuantitativeVisibility(faces, eye).trace(a, b);
         final tri = QuantitativeVisibility(triangulate(faces), eye).trace(a, b);
@@ -196,7 +193,7 @@ void main() {
       const V3(1, -1, 0),
       const V3(1, 1, 0),
       const V3(-1, 1, 0),
-    ], white);
+    ]);
     final trace = QuantitativeVisibility([
       face,
     ], eye).trace(const V3(-2.2, 0, -1), const V3(0, 2.2, -1));
@@ -212,7 +209,7 @@ void main() {
       const V3(1, -1, 0),
       const V3(1, 1, 0),
       const V3(-1, 1, 0),
-    ], white);
+    ]);
     final trace = QuantitativeVisibility([
       face,
     ], eye).trace(const V3(-2.2, 2.2, -1), const V3(0, 0, -1));
@@ -285,7 +282,7 @@ void main() {
       const V3(1, -1, 4),
       const V3(1, 1, 4),
       const V3(-1, 1, 4),
-    ], white);
+    ]);
     final spans = FaceIntervalVisibility([
       face,
     ], eye).trace(const V3(0, 0, 6), const V3(0, 0, 0));
@@ -343,54 +340,6 @@ void main() {
           }
         }
       }
-    }
-  });
-  test('shaded wall cannot cover an offset lower facade panel', () async {
-    const camera = Camera3(V3(0, 5, 10), V3(0, 0, 0), focal: 250);
-    const area = Rect.fromLTWH(0, 0, 400, 400);
-    final wall = Face3(
-      [
-        const V3(-3, -2, 0),
-        const V3(3, -2, 0),
-        const V3(3, 5, 0),
-        const V3(-3, 5, 0),
-      ],
-      const Color(0xff0000ff),
-      unlit: true,
-    );
-    Face3 panel(double z, Color color) => Face3(
-      [
-        V3(-.75, -1.75, z),
-        V3(.75, -1.75, z),
-        V3(.75, -.25, z),
-        V3(-.75, -.25, z),
-      ],
-      color,
-      unlit: true,
-    );
-    for (final foreground in [false, true]) {
-      final recorder = PictureRecorder();
-      CanvasRenderer().draw(
-        Canvas(recorder),
-        area,
-        [
-          wall,
-          panel(.05, const Color(0xffff0000)),
-          if (foreground) panel(1, const Color(0xff00ff00)),
-        ],
-        camera,
-        RenderMode.shaded,
-      );
-      final picture = recorder.endRecording();
-      final image = await picture.toImage(400, 400);
-      final bytes = await image.toByteData(format: ImageByteFormat.rawRgba);
-      final sample = camera.project(V3(0, -1, foreground ? 1 : .05), area)!;
-      final offset = (sample.dy.floor() * 400 + sample.dx.floor()) * 4;
-      expect(bytes!.getUint8(offset), foreground ? 0 : 255);
-      expect(bytes.getUint8(offset + 1), foreground ? 255 : 0);
-      expect(bytes.getUint8(offset + 2), 0);
-      image.dispose();
-      picture.dispose();
     }
   });
 }

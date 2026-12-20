@@ -12,6 +12,7 @@ final physicalKeys = {
   LogicalKeyboardKey.keyD: PhysicalKeyboardKey.keyD,
   LogicalKeyboardKey.keyP: PhysicalKeyboardKey.keyP,
   LogicalKeyboardKey.keyR: PhysicalKeyboardKey.keyR,
+  LogicalKeyboardKey.keyV: PhysicalKeyboardKey.keyV,
   LogicalKeyboardKey.digit1: PhysicalKeyboardKey.digit1,
   LogicalKeyboardKey.digit2: PhysicalKeyboardKey.digit2,
   LogicalKeyboardKey.digit3: PhysicalKeyboardKey.digit3,
@@ -143,10 +144,31 @@ void main() {
     expect(model.tab, DemoTab.paper);
     tapKey(model, LogicalKeyboardKey.digit1);
     expect(model.tab, DemoTab.playground);
+    expect(model.mode, RenderMode.hiddenLine);
     expect(model.world.collectedCoins, 1);
     expect(model.world.player.x, position.x);
     expect(model.world.player.z, position.z);
     expect(model.world.time, worldClock);
+  });
+
+  test('V cycles the same line modes on every tab', () {
+    final model = DemoModel();
+    addTearDown(model.dispose);
+    expect(model.mode, RenderMode.hiddenLine);
+    for (final tab in DemoTab.values) {
+      model.selectTab(tab);
+      model.selectMode(RenderMode.hiddenLine);
+      for (var cycle = 0; cycle < 2; cycle++) {
+        for (final expected in [
+          RenderMode.qi,
+          RenderMode.wireframe,
+          RenderMode.hiddenLine,
+        ]) {
+          tapKey(model, LogicalKeyboardKey.keyV);
+          expect(model.mode, expected);
+        }
+      }
+    }
   });
 
   test('independent touch movement and jump release on up or cancellation', () {
@@ -183,8 +205,9 @@ void main() {
       final model = DemoModel();
       addTearDown(model.dispose);
       paintControls(model, size);
+      expect(model.stats.visible, greaterThan(0));
+      expect(model.stats.hidden, greaterThan(0));
       final labels = [
-        'SHADED',
         'WIREFRAME',
         'VISIBLE ONLY',
         'QI COLORS',
@@ -248,11 +271,14 @@ void main() {
         'WIREFRAME': RenderMode.wireframe,
         'VISIBLE ONLY': RenderMode.hiddenLine,
         'QI COLORS': RenderMode.qi,
-        'SHADED': RenderMode.shaded,
       };
       for (final mode in modes.entries) {
         tapControl(model, mode.key, size);
         expect(model.mode, mode.value);
+        expect(
+          model.hits.singleWhere((hit) => hit.label == mode.key).selected,
+          isTrue,
+        );
         expect(model.world.collectedCoins, 1);
         expect(model.world.player.x, position.x);
         expect(model.world.player.y, position.y);

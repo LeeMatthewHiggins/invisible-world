@@ -1,20 +1,10 @@
 import 'dart:math' as math;
-import 'dart:ui';
 import '../geometry.dart';
-
-Color colorTone(Color c, double f) => Color.fromARGB(
-  (c.a * 255).round(),
-  (c.r * f * 255).round().clamp(0, 255),
-  (c.g * f * 255).round().clamp(0, 255),
-  (c.b * f * 255).round().clamp(0, 255),
-);
 
 void appendFace(
   List<Face3> out,
   List<V3> vertices,
-  Color color,
   V3 inside, {
-  bool unlit = false,
   String tag = '',
 }) {
   final normal = (vertices[1] - vertices[0]).cross(vertices[2] - vertices[0]);
@@ -22,22 +12,12 @@ void appendFace(
   out.add(
     Face3(
       normal.dot(center - inside) < 0 ? vertices.reversed.toList() : vertices,
-      color,
-      unlit: unlit,
       tag: tag,
     ),
   );
 }
 
-void appendBox(
-  List<Face3> out,
-  V3 c,
-  double w,
-  double h,
-  double d,
-  Color color, {
-  bool unlit = false,
-}) {
+void appendBox(List<Face3> out, V3 c, double w, double h, double d) {
   final x = w / 2, y = h / 2, z = d / 2;
   final v = [
     c + V3(-x, -y, -z),
@@ -57,7 +37,7 @@ void appendBox(
     [2, 3, 7, 6],
     [3, 0, 4, 7],
   ]) {
-    appendFace(out, f.map((i) => v[i]).toList(), color, c, unlit: unlit);
+    appendFace(out, f.map((i) => v[i]).toList(), c);
   }
 }
 
@@ -65,16 +45,14 @@ void appendDisc(
   List<Face3> out,
   V3 c,
   double radius,
-  Color color,
   int sides, {
-  bool unlit = false,
   String tag = '',
 }) {
   final points = List.generate(sides, (i) {
     final a = -i * math.pi * 2 / sides;
     return c + V3(radius * math.cos(a), 0, radius * math.sin(a));
   });
-  out.add(Face3(points, color, unlit: unlit, tag: tag));
+  out.add(Face3(points, tag: tag));
 }
 
 void appendCylinder(
@@ -82,7 +60,6 @@ void appendCylinder(
   V3 base,
   double radius,
   double h,
-  Color color,
   int sides,
 ) {
   final bottom = List.generate(sides, (i) {
@@ -91,39 +68,22 @@ void appendCylinder(
   });
   final top = bottom.map((p) => p + V3(0, h, 0)).toList();
   final inside = base + V3(0, h * 0.5, 0);
-  appendFace(out, top, color, inside);
+  appendFace(out, top, inside);
   for (var i = 0; i < sides; i++) {
     final j = (i + 1) % sides;
-    appendFace(
-      out,
-      [bottom[i], bottom[j], top[j], top[i]],
-      colorTone(color, 0.95 + (i % 3) * 0.025),
-      inside,
-    );
+    appendFace(out, [bottom[i], bottom[j], top[j], top[i]], inside);
   }
 }
 
-void appendCone(
-  List<Face3> out,
-  V3 base,
-  double radius,
-  double h,
-  Color color,
-  int sides,
-) {
+void appendCone(List<Face3> out, V3 base, double radius, double h, int sides) {
   final apex = base + V3(0, h, 0);
   for (var i = 0; i < sides; i++) {
     final a = i * math.pi * 2 / sides, b = (i + 1) * math.pi * 2 / sides;
-    appendFace(
-      out,
-      [
-        base + V3(radius * math.cos(a), 0, radius * math.sin(a)),
-        base + V3(radius * math.cos(b), 0, radius * math.sin(b)),
-        apex,
-      ],
-      colorTone(color, 0.90 + (i % 4) * 0.05),
-      base + V3(0, h * 0.3, 0),
-    );
+    appendFace(out, [
+      base + V3(radius * math.cos(a), 0, radius * math.sin(a)),
+      base + V3(radius * math.cos(b), 0, radius * math.sin(b)),
+      apex,
+    ], base + V3(0, h * 0.3, 0));
   }
 }
 
@@ -133,7 +93,6 @@ void appendRoof(
   double width,
   double depth,
   double height,
-  Color color,
 ) {
   final a = base + V3(-width / 2, 0, -depth / 2);
   final b = base + V3(width / 2, 0, -depth / 2);
@@ -148,11 +107,11 @@ void appendRoof(
     [c, d, e, f],
     [d, a, e],
   ]) {
-    appendFace(out, v, color, inside);
+    appendFace(out, v, inside);
   }
 }
 
-void appendOctahedron(List<Face3> out, V3 c, double r, Color color) {
+void appendOctahedron(List<Face3> out, V3 c, double r) {
   final ring = [
     c + V3(r, 0, 0),
     c + V3(0, 0, r),
@@ -161,8 +120,8 @@ void appendOctahedron(List<Face3> out, V3 c, double r, Color color) {
   ];
   for (var i = 0; i < 4; i++) {
     final j = (i + 1) % 4;
-    appendFace(out, [ring[i], ring[j], c + V3(0, r, 0)], color, c);
-    appendFace(out, [ring[i], ring[j], c + V3(0, -r, 0)], color, c);
+    appendFace(out, [ring[i], ring[j], c + V3(0, r, 0)], c);
+    appendFace(out, [ring[i], ring[j], c + V3(0, -r, 0)], c);
   }
 }
 
@@ -176,34 +135,23 @@ void appendCoin(List<Face3> out, V3 center, double rotation) {
     front.add(transform(math.cos(a) * 0.26, math.sin(a) * 0.31, 0.055));
     back.add(transform(math.cos(a) * 0.26, math.sin(a) * 0.31, -0.055));
   }
-  appendFace(out, front, const Color(0xffffdc6d), center, unlit: true);
-  appendFace(out, back, const Color(0xffffc145), center, unlit: true);
+  appendFace(out, front, center);
+  appendFace(out, back, center);
   for (var i = 0; i < 8; i++) {
     final j = (i + 1) % 8;
-    appendFace(
-      out,
-      [front[i], front[j], back[j], back[i]],
-      const Color(0xffdc9238),
-      center,
-      unlit: true,
-    );
+    appendFace(out, [front[i], front[j], back[j], back[i]], center);
   }
   out.add(
-    Face3(
-      [
-        transform(-0.035, -0.17, 0.057),
-        transform(0.035, -0.17, 0.057),
-        transform(0.035, 0.17, 0.057),
-        transform(-0.035, 0.17, 0.057),
-      ],
-      const Color(0xfffff1ae),
-      doubleSided: true,
-      unlit: true,
-    ),
+    Face3([
+      transform(-0.035, -0.17, 0.057),
+      transform(0.035, -0.17, 0.057),
+      transform(0.035, 0.17, 0.057),
+      transform(-0.035, 0.17, 0.057),
+    ], doubleSided: true),
   );
 }
 
-void appendStar(List<Face3> out, V3 center, double rotation, Color color) {
+void appendStar(List<Face3> out, V3 center, double rotation) {
   final c = math.cos(rotation), s = math.sin(rotation);
   V3 transform(double x, double y, double z) =>
       center + V3(x * c + z * s, y, -x * s + z * c);
@@ -214,19 +162,7 @@ void appendStar(List<Face3> out, V3 center, double rotation, Color color) {
   });
   for (var i = 0; i < 10; i++) {
     final j = (i + 1) % 10;
-    appendFace(
-      out,
-      [ring[i], ring[j], transform(0, 0, 0.22)],
-      i.isEven ? color : colorTone(color, 0.94),
-      center,
-      unlit: true,
-    );
-    appendFace(
-      out,
-      [ring[i], ring[j], transform(0, 0, -0.22)],
-      colorTone(color, 0.87),
-      center,
-      unlit: true,
-    );
+    appendFace(out, [ring[i], ring[j], transform(0, 0, 0.22)], center);
+    appendFace(out, [ring[i], ring[j], transform(0, 0, -0.22)], center);
   }
 }

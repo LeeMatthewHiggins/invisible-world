@@ -19,15 +19,11 @@ class V3 {
 class Face3 {
   final List<V3> vertices;
   final List<List<V3>> holes;
-  final Color color;
   final bool doubleSided;
-  final bool unlit;
   final String tag;
   Face3(
-    List<V3> vertices,
-    this.color, {
+    List<V3> vertices, {
     this.doubleSided = false,
-    this.unlit = false,
     this.tag = '',
     List<List<V3>> holes = const [],
   }) : vertices = List<V3>.unmodifiable(vertices),
@@ -78,7 +74,7 @@ class Camera3 {
   }
 }
 
-enum RenderMode { shaded, wireframe, hiddenLine, qi }
+enum RenderMode { hiddenLine, qi, wireframe }
 
 class RenderStats {
   final int faces, edges, visible, hidden;
