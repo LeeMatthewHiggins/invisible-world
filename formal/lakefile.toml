@@ -1,0 +1,13 @@
+name = "invisible_world_proofs"
+version = "0.1.0"
+defaultTargets = ["InvisibleWorld"]
+
+[leanOptions]
+autoImplicit = false
+warningAsError = true
+
+[[lean_lib]]
+name = "InvisibleWorld"
+
+[[lean_lib]]
+name = "AuditTools"

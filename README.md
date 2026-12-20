@@ -56,6 +56,10 @@ dart pub global activate dallow 0.4.0
 dart pub global run dallow:dallow analyze .
 ```
 
+Lean proofs cover selected crossing formulas, symbolic limits and conditional QI
+propagation. See the [proof scope and verification commands](formal/README.md)
+for the guarantees, Dart conformance checks and remaining obligations.
+
 Create the production web bundle:
 
 ```sh

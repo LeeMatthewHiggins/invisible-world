@@ -62,3 +62,7 @@ app.*.map.json
 /audit/
 /REVIEW.md
 /paper-notes.md
+
+# Lean build products and regenerated Dart conformance certificates
+/formal/.lake/
+/formal/Generated/
