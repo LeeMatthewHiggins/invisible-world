@@ -56,6 +56,24 @@ class Camera3 {
   final V3 position, target;
   final double focal;
   const Camera3(this.position, this.target, {this.focal = 700});
+
+  factory Camera3.orbit({
+    required V3 target,
+    required double yaw,
+    required double pitch,
+    required double radius,
+    double focal = 700,
+  }) => Camera3(
+    target +
+        V3(
+          math.sin(yaw) * math.cos(pitch) * radius,
+          math.sin(pitch) * radius,
+          math.cos(yaw) * math.cos(pitch) * radius,
+        ),
+    target,
+    focal: focal,
+  );
+
   V3 get forward => (target - position).normalized;
   V3 get right => forward.cross(const V3(0, 1, 0)).normalized;
   V3 get up => right.cross(forward).normalized;

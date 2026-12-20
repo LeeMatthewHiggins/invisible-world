@@ -84,7 +84,13 @@ class QuantitativeVisibility {
     this.useContourBounds = true,
     this.useFaceBounds = true,
   }) {
-    final adjacency = _adjacency;
+    _buildAdjacency();
+    _mergeCoplanarSurfaces();
+    _buildContours();
+    _adjacency.updateAll((key, edges) => List.unmodifiable(edges));
+  }
+
+  void _buildAdjacency() {
     for (final face in faces) {
       validatePlanarFace(face);
       _surfaceIds[face] = _surfaceIds.length;
@@ -95,12 +101,15 @@ class QuantitativeVisibility {
           final a = loop[i];
           final b = loop[(i + 1) % loop.length];
           _vertexFaces.putIfAbsent(vertexKey(a), () => {}).add(face);
-          adjacency
+          _adjacency
               .putIfAbsent(edgeKey(a, b), () => [])
               .add(OrientedEdge(a, b, face, front));
         }
       }
     }
+  }
+
+  void _mergeCoplanarSurfaces() {
     // Surface identity comes from connected coplanar topology, never rounded
     // plane coefficients. Distinct near-coincident sheets remain distinct.
     final parent = List<int>.generate(faces.length, (i) => i);
@@ -112,7 +121,7 @@ class QuantitativeVisibility {
       return i;
     }
 
-    for (final edges in adjacency.values) {
+    for (final edges in _adjacency.values) {
       if (edges.length != 2) continue;
       final a = edges[0].face, b = edges[1].face;
       if ((a.normal - b.normal).length > VisibilityTolerance.coplanarNormal) {
@@ -130,7 +139,10 @@ class QuantitativeVisibility {
     for (final f in faces) {
       _surfaceIds[f] = root(_surfaceIds[f]!);
     }
-    for (final edges in adjacency.values) {
+  }
+
+  void _buildContours() {
+    for (final edges in _adjacency.values) {
       final front = edges.where((e) => e.front).toList();
       final contour = front.length == 1;
       if (edges.length == 2 && contour) {
@@ -150,7 +162,6 @@ class QuantitativeVisibility {
       _singularVertices.add(vertexKey(e.a));
       _singularVertices.add(vertexKey(e.b));
     }
-    _adjacency.updateAll((key, edges) => List.unmodifiable(edges));
   }
 
   /// Material-edge adjacency is fixed after construction.
@@ -278,18 +289,7 @@ class QuantitativeVisibility {
         : Iterable<int>.generate(_front.length);
     for (final index in indices) {
       final data = _seedFaces[index];
-      // Same operation order as n.dot(point-o), without allocating a temporary
-      // vector for every candidate face.
-      final side =
-          data.nx * (point.x - data.ox) +
-          data.ny * (point.y - data.oy) +
-          data.nz * (point.z - data.oz);
-      if (side >= -data.roundoff) continue;
-      final denominator = data.nx * ray.x + data.ny * ray.y + data.nz * ray.z;
-      if (denominator == 0) continue;
-      final depth = data.numerator / denominator;
-      if (depth <= 0 || depth >= 1) continue;
-      final where = locateInFace(eye + ray * depth, data.face);
+      final where = _seedFaceLocation(point, ray, data);
       if (where == BoundaryLocation.outside) continue;
       if (where == BoundaryLocation.boundary &&
           !includeBoundary &&
@@ -299,6 +299,21 @@ class QuantitativeVisibility {
       sheets.add(data.surface);
     }
     return sheets.length;
+  }
+
+  BoundaryLocation _seedFaceLocation(V3 point, V3 ray, _SeedFace data) {
+    // Same operation order as n.dot(point-o), without allocating a temporary
+    // vector for every candidate face.
+    final side =
+        data.nx * (point.x - data.ox) +
+        data.ny * (point.y - data.oy) +
+        data.nz * (point.z - data.oz);
+    if (side >= -data.roundoff) return BoundaryLocation.outside;
+    final denominator = data.nx * ray.x + data.ny * ray.y + data.nz * ray.z;
+    if (denominator == 0) return BoundaryLocation.outside;
+    final depth = data.numerator / denominator;
+    if (depth <= 0 || depth >= 1) return BoundaryLocation.outside;
+    return locateInFace(eye + ray * depth, data.face);
   }
 
   bool _onContourRay(V3 point) {
@@ -352,47 +367,10 @@ class QuantitativeVisibility {
     final cornerTimes = <double>[];
     final rawContours = <({double t, _Contour contour, double u})>[];
     for (final contour in _eventCandidates(aFromEye, bFromEye)) {
-      final da = contour.plane.dot(aFromEye);
-      final db = contour.plane.dot(bFromEye);
-      // Same-side finite endpoints cannot yield 0 < da/(da-db) < 1.
-      // Avoid that division for broad-phase false positives; retain the
-      // original path for nonfinite/indeterminate dot products.
-      if (((da >= 0 && db >= 0) || (da <= 0 && db <= 0)) &&
-          da.isFinite &&
-          db.isFinite) {
-        continue;
-      }
-      final denominator = da - db;
-      if (denominator == 0) continue;
-      final t = da / denominator;
-      if (t <= 0 || t >= 1) continue;
-      // Same arithmetic as point = a + direction*t, ray = point-eye,
-      // followed by ray.cross(edge).dot(...), without allocating vectors.
-      final rx = (a.x + direction.x * t) - eye.x;
-      final ry = (a.y + direction.y * t) - eye.y;
-      final rz = (a.z + direction.z * t) - eye.z;
-      final edge = contour.direction;
-      final cx = ry * edge.z - rz * edge.y;
-      final cy = rz * edge.x - rx * edge.z;
-      final cz = rx * edge.y - ry * edge.x;
-      final den = cx * cx + cy * cy + cz * cz;
-      if (den < VisibilityTolerance.parallelCrossSquared) continue;
-      final c = contour.fromEye;
-      final u =
-          ((c.y * rz - c.z * ry) * cx +
-              (c.z * rx - c.x * rz) * cy +
-              (c.x * ry - c.y * rx) * cz) /
-          den;
-      final cd = contour.fromEyeCrossDirection;
-      final depth = (cd.x * cx + cd.y * cy + cd.z * cz) / den;
-      if (u < -VisibilityTolerance.segmentParameterPadding ||
-          u > 1 + VisibilityTolerance.segmentParameterPadding) {
-        continue;
-      }
-      if (depth <= VisibilityTolerance.endpointParameter ||
-          depth >= 1 - VisibilityTolerance.endpointParameter) {
-        continue;
-      }
+      final t = _crossingParameter(contour, aFromEye, bFromEye);
+      if (t == null) continue;
+      final u = _nearerContourParameter(a, direction, t, contour);
+      if (u == null) continue;
       if (u.abs() < VisibilityTolerance.endpointParameter ||
           (1 - u).abs() < VisibilityTolerance.endpointParameter) {
         cornerTimes.add(t);
@@ -406,6 +384,64 @@ class QuantitativeVisibility {
       rawContours.add((t: t, contour: contour, u: u));
     }
     return _RawCrossings(rawEvents, cornerTimes, rawContours);
+  }
+
+  static double? _crossingParameter(
+    _Contour contour,
+    V3 aFromEye,
+    V3 bFromEye,
+  ) {
+    final da = contour.plane.dot(aFromEye);
+    final db = contour.plane.dot(bFromEye);
+    // Same-side finite endpoints cannot yield 0 < da/(da-db) < 1.
+    // Avoid that division for broad-phase false positives; retain the
+    // original path for nonfinite/indeterminate dot products.
+    if (((da >= 0 && db >= 0) || (da <= 0 && db <= 0)) &&
+        da.isFinite &&
+        db.isFinite) {
+      return null;
+    }
+    final denominator = da - db;
+    if (denominator == 0) return null;
+    final t = da / denominator;
+    if (t <= 0 || t >= 1) return null;
+    return t;
+  }
+
+  double? _nearerContourParameter(
+    V3 a,
+    V3 direction,
+    double t,
+    _Contour contour,
+  ) {
+    // Same arithmetic as point = a + direction*t, ray = point-eye,
+    // followed by ray.cross(edge).dot(...), without allocating vectors.
+    final rx = (a.x + direction.x * t) - eye.x;
+    final ry = (a.y + direction.y * t) - eye.y;
+    final rz = (a.z + direction.z * t) - eye.z;
+    final edge = contour.direction;
+    final cx = ry * edge.z - rz * edge.y;
+    final cy = rz * edge.x - rx * edge.z;
+    final cz = rx * edge.y - ry * edge.x;
+    final den = cx * cx + cy * cy + cz * cz;
+    if (den < VisibilityTolerance.parallelCrossSquared) return null;
+    final c = contour.fromEye;
+    final u =
+        ((c.y * rz - c.z * ry) * cx +
+            (c.z * rx - c.x * rz) * cy +
+            (c.x * ry - c.y * rx) * cz) /
+        den;
+    final cd = contour.fromEyeCrossDirection;
+    final depth = (cd.x * cx + cd.y * cy + cd.z * cz) / den;
+    if (u < -VisibilityTolerance.segmentParameterPadding ||
+        u > 1 + VisibilityTolerance.segmentParameterPadding) {
+      return null;
+    }
+    if (depth <= VisibilityTolerance.endpointParameter ||
+        depth >= 1 - VisibilityTolerance.endpointParameter) {
+      return null;
+    }
+    return u;
   }
 
   List<QiCrossing> _groupCrossings(_RawCrossings raw) {
@@ -500,22 +536,21 @@ class QuantitativeVisibility {
     final onStartContour =
         reuseEndpoint &&
         _vertexContourRays.putIfAbsent(key, () => _onContourRay(a));
-    final mayTransfer =
-        reuseEndpoint &&
-        cached != null &&
-        !onStartContour &&
-        (!ownCorner ||
-            (cached.edge != null &&
-                outgoing != null &&
-                _sharesBoundary(cached.edge!, outgoing)));
+    final mayTransfer = _mayTransferEndpoint(
+      reuseEndpoint,
+      cached,
+      onStartContour,
+      ownCorner,
+      outgoing,
+    );
     // Figure 6 is the simple internal/external-corner case of this local
     // transition. The previous global crease offset wrongly added one at
     // multi-face cliff vertices already hidden by a third incident face.
     final correction = mayTransfer
-        ? _vertexLimit(a, direction) - _vertexLimit(a, cached.direction)
+        ? _vertexLimit(a, direction) - _vertexLimit(a, cached!.direction)
         : 0;
     final seed = mayTransfer
-        ? cached.count + correction
+        ? cached!.count + correction
         : _seedCount(a + direction * seedT);
     var count = seed;
     var at = 0.0;
@@ -526,14 +561,16 @@ class QuantitativeVisibility {
       at = event.t;
     }
     spans.add(QiSpan(at, 1, count));
-    final endKey = reuseEndpoint ? vertexKey(b) : null;
-    if (reuseEndpoint &&
-        !_vertexContourRays.putIfAbsent(endKey!, () => _onContourRay(b))) {
-      _endpointCounts[endKey] = _EndpointState(count, outgoing, a - b);
-    }
-    if (reuseEndpoint && !onStartContour) {
-      _endpointCounts[key] = _EndpointState(seed, outgoing, b - a);
-    }
+    _cacheEndpoints(
+      a,
+      b,
+      key,
+      outgoing,
+      seed,
+      count,
+      reuseEndpoint: reuseEndpoint,
+      onStartContour: onStartContour,
+    );
     return QiTrace(
       seed,
       events,
@@ -542,6 +579,41 @@ class QuantitativeVisibility {
       cornerCorrections: crossings.cornerCorrections,
       endpointCorrection: correction,
     );
+  }
+
+  bool _mayTransferEndpoint(
+    bool reuseEndpoint,
+    _EndpointState? cached,
+    bool onStartContour,
+    bool ownCorner,
+    String? outgoing,
+  ) =>
+      reuseEndpoint &&
+      cached != null &&
+      !onStartContour &&
+      (!ownCorner ||
+          (cached.edge != null &&
+              outgoing != null &&
+              _sharesBoundary(cached.edge!, outgoing)));
+
+  void _cacheEndpoints(
+    V3 a,
+    V3 b,
+    String key,
+    String? outgoing,
+    int seed,
+    int count, {
+    required bool reuseEndpoint,
+    required bool onStartContour,
+  }) {
+    final endKey = reuseEndpoint ? vertexKey(b) : null;
+    if (reuseEndpoint &&
+        !_vertexContourRays.putIfAbsent(endKey!, () => _onContourRay(b))) {
+      _endpointCounts[endKey] = _EndpointState(count, outgoing, a - b);
+    }
+    if (reuseEndpoint && !onStartContour) {
+      _endpointCounts[key] = _EndpointState(seed, outgoing, b - a);
+    }
   }
 }
 
@@ -668,24 +740,18 @@ class _ContourPlaneBounds {
     );
   }
 
-  double lower(V3 p) =>
-      (p.x >= 0 ? low.x : high.x) * p.x +
-      (p.y >= 0 ? low.y : high.y) * p.y +
-      (p.z >= 0 ? low.z : high.z) * p.z;
-  double upper(V3 p) =>
-      (p.x >= 0 ? high.x : low.x) * p.x +
-      (p.y >= 0 ? high.y : low.y) * p.y +
-      (p.z >= 0 ? high.z : low.z) * p.z;
+  double lower(V3 p) => _dotBound(p, low, high);
+  double upper(V3 p) => _dotBound(p, high, low);
+
+  static double _dotBound(V3 p, V3 positive, V3 negative) =>
+      (p.x >= 0 ? positive.x : negative.x) * p.x +
+      (p.y >= 0 ? positive.y : negative.y) * p.y +
+      (p.z >= 0 ? positive.z : negative.z) * p.z;
 
   void segmentCandidates(V3 a, V3 b, List<_Contour> result) {
     final lowerA = lower(a), upperA = upper(a);
     if (lowerA.isFinite && upperA.isFinite && (lowerA > 0 || upperA < 0)) {
-      final lowerB = lower(b), upperB = upper(b);
-      if (lowerB.isFinite &&
-          upperB.isFinite &&
-          ((lowerA > 0 && lowerB > 0) || (upperA < 0 && upperB < 0))) {
-        return;
-      }
+      if (_sameSideAt(b, lowerA, upperA)) return;
     }
     if (leaves != null) {
       result.addAll(leaves!);
@@ -693,6 +759,13 @@ class _ContourPlaneBounds {
       left!.segmentCandidates(a, b, result);
       right!.segmentCandidates(a, b, result);
     }
+  }
+
+  bool _sameSideAt(V3 b, double lowerA, double upperA) {
+    final lowerB = lower(b), upperB = upper(b);
+    return lowerB.isFinite &&
+        upperB.isFinite &&
+        ((lowerA > 0 && lowerB > 0) || (upperA < 0 && upperB < 0));
   }
 
   void rayCandidates(V3 ray, List<_Contour> result) {

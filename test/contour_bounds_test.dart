@@ -125,6 +125,20 @@ V3 _undersideEye(double yaw) => V3(
   math.cos(yaw) * 29 * math.cos(-.35),
 );
 
+List<Face3> _antipodalFaces() => [
+  for (var i = 0; i < 32; i++)
+    Face3([
+      // Oppositely directed edges at x=+/-0 lie in the same eye plane,
+      // but belong to separate faces at different depths. Their contour
+      // normals are antipodal, with zero y/z components. The distant
+      // endpoints align in projection too, exercising corner-ray cases.
+      V3(i.isEven ? -1 : -0.0, -(10 - (5 + i * .0625)) * .2, 5 + i * .0625),
+      V3(i.isEven ? 0.0 : 1, -(10 - (5 + i * .0625)) * .2, 5 + i * .0625),
+      V3(i.isEven ? 0.0 : 1, (10 - (5 + i * .0625)) * .2, 5 + i * .0625),
+      V3(i.isEven ? -1 : -0.0, (10 - (5 + i * .0625)) * .2, 5 + i * .0625),
+    ]),
+];
+
 void main() {
   test(
     'contour bounds preserve complete full-world traces in both traversal directions',
@@ -238,27 +252,7 @@ void main() {
     'antipodal contour planes preserve signed-zero and shared-ray cases',
     () {
       final coverage = _Coverage();
-      final faces = [
-        for (var i = 0; i < 32; i++)
-          Face3([
-            // Oppositely directed edges at x=+/-0 lie in the same eye plane,
-            // but belong to separate faces at different depths. Their contour
-            // normals are antipodal, with zero y/z components. The distant
-            // endpoints align in projection too, exercising corner-ray cases.
-            V3(
-              i.isEven ? -1 : -0.0,
-              -(10 - (5 + i * .0625)) * .2,
-              5 + i * .0625,
-            ),
-            V3(i.isEven ? 0.0 : 1, -(10 - (5 + i * .0625)) * .2, 5 + i * .0625),
-            V3(i.isEven ? 0.0 : 1, (10 - (5 + i * .0625)) * .2, 5 + i * .0625),
-            V3(
-              i.isEven ? -1 : -0.0,
-              (10 - (5 + i * .0625)) * .2,
-              5 + i * .0625,
-            ),
-          ]),
-      ];
+      final faces = _antipodalFaces();
       for (final zero in [0.0, -0.0]) {
         final eye = V3(zero, zero, 10);
         final edges = <_Segment>[

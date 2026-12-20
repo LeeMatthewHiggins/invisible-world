@@ -135,7 +135,7 @@ class _MembershipNode {
     List<int> result,
     List<_FaceProjection> bounds,
   ) {
-    if (!(x0 <= maxX && x1 >= minX && y0 <= maxY && y1 >= minY)) return;
+    if (!_overlaps(x0, x1, y0, y1)) return;
     if (indices case final leaf?) {
       for (final i in leaf) {
         final b = bounds[i];
@@ -148,6 +148,9 @@ class _MembershipNode {
       right!.collect(x0, x1, y0, y1, result, bounds);
     }
   }
+
+  bool _overlaps(double x0, double x1, double y0, double y1) =>
+      x0 <= maxX && x1 >= minX && y0 <= maxY && y1 >= minY;
 }
 
 /// Rutledge's crossing-parity test cited in Appel (1967), "Initial measurement".
@@ -168,39 +171,16 @@ BoundaryLocation locateInFace(V3 point, Face3 face) {
   }
   final projected = _projection(face);
   final p = _project(point, projected.drop);
-  if (p.x < projected.minX ||
-      p.x > projected.maxX ||
-      p.y < projected.minY ||
-      p.y > projected.maxY) {
+  if (_outsideBounds(p, projected)) {
     return BoundaryLocation.outside;
   }
   var parity = false;
   for (final boundary in projected.boundaries) {
     var a = boundary.last;
     for (final b in boundary) {
-      // An edge outside the query's horizontal row, or wholly to its left,
-      // can neither contain the point nor cross the rightward parity ray.
-      // Strict comparisons retain endpoint and horizontal-boundary cases.
-      if ((p.y < a.y && p.y < b.y) ||
-          (p.y > a.y && p.y > b.y) ||
-          (p.x > a.x && p.x > b.x)) {
-        a = b;
-        continue;
-      }
-      final side = _orientation(a, b, p);
-      if (side == 0 &&
-          p.x >= math.min(a.x, b.x) &&
-          p.x <= math.max(a.x, b.x) &&
-          p.y >= math.min(a.y, b.y) &&
-          p.y <= math.max(a.y, b.y)) {
-        return BoundaryLocation.boundary;
-      }
-      // Exactly one end must be strictly above the query ray. Thus horizontal
-      // edges do not count, and a shared vertex is not counted twice.
-      if ((a.y > p.y) != (b.y > p.y)) {
-        final crossesToRight = b.y > a.y ? side > 0 : side < 0;
-        if (crossesToRight) parity = !parity;
-      }
+      final crossing = _pointCrossing(a, b, p);
+      if (crossing == _RayCrossing.boundary) return BoundaryLocation.boundary;
+      if (crossing == _RayCrossing.crosses) parity = !parity;
       a = b;
     }
   }
@@ -222,48 +202,104 @@ BoundaryLocation locateInFaceLimit(V3 point, V3 direction, Face3 face) {
   final projected = _projection(face);
   final p = _project(point, projected.drop);
   final d = _project(direction, projected.drop);
-  if (_limitCompare(p.x, d.x, projected.minX) < 0 ||
-      _limitCompare(p.x, d.x, projected.maxX) > 0 ||
-      _limitCompare(p.y, d.y, projected.minY) < 0 ||
-      _limitCompare(p.y, d.y, projected.maxY) > 0) {
+  if (_outsideLimitBounds(p, d, projected)) {
     return BoundaryLocation.outside;
   }
   var parity = false;
   for (final boundary in projected.boundaries) {
     var a = boundary.last;
     for (final b in boundary) {
-      // Apply the same conservative rejection to the symbolic one-sided
-      // limit. Equality uses the direction sign, never a sampled epsilon.
-      final aY = _limitCompare(p.y, d.y, a.y);
-      final bY = _limitCompare(p.y, d.y, b.y);
-      if ((aY < 0 && bY < 0) ||
-          (aY > 0 && bY > 0) ||
-          (_limitCompare(p.x, d.x, a.x) > 0 &&
-              _limitCompare(p.x, d.x, b.x) > 0)) {
-        a = b;
-        continue;
-      }
-      final constant = _orientation(a, b, p);
-      final derivative = constant == 0 ? _directionOrientation(a, b, d) : 0;
-      final side = constant != 0 ? constant : derivative;
-      if (constant == 0 &&
-          derivative == 0 &&
-          _limitCompare(p.x, d.x, math.min(a.x, b.x)) >= 0 &&
-          _limitCompare(p.x, d.x, math.max(a.x, b.x)) <= 0 &&
-          _limitCompare(p.y, d.y, math.min(a.y, b.y)) >= 0 &&
-          _limitCompare(p.y, d.y, math.max(a.y, b.y)) <= 0) {
-        return BoundaryLocation.boundary;
-      }
-      final aAbove = aY < 0;
-      final bAbove = bY < 0;
-      if (aAbove != bAbove) {
-        final crossesToRight = b.y > a.y ? side > 0 : side < 0;
-        if (crossesToRight) parity = !parity;
-      }
+      final crossing = _limitCrossing(a, b, p, d);
+      if (crossing == _RayCrossing.boundary) return BoundaryLocation.boundary;
+      if (crossing == _RayCrossing.crosses) parity = !parity;
       a = b;
     }
   }
   return parity ? BoundaryLocation.inside : BoundaryLocation.outside;
+}
+
+enum _RayCrossing { none, crosses, boundary }
+
+bool _outsideBounds(_Point2 p, _FaceProjection bounds) =>
+    p.x < bounds.minX ||
+    p.x > bounds.maxX ||
+    p.y < bounds.minY ||
+    p.y > bounds.maxY;
+
+bool _outsideLimitBounds(_Point2 p, _Point2 d, _FaceProjection bounds) =>
+    _limitCompare(p.x, d.x, bounds.minX) < 0 ||
+    _limitCompare(p.x, d.x, bounds.maxX) > 0 ||
+    _limitCompare(p.y, d.y, bounds.minY) < 0 ||
+    _limitCompare(p.y, d.y, bounds.maxY) > 0;
+
+_RayCrossing _pointCrossing(_Point2 a, _Point2 b, _Point2 p) {
+  // Strict rejection retains endpoint and horizontal-boundary cases.
+  if (_edgeMissesRay(a, b, p)) return _RayCrossing.none;
+  final side = _orientation(a, b, p);
+  if (side == 0 && _withinSegmentBounds(a, b, p)) {
+    return _RayCrossing.boundary;
+  }
+  return _crossesRight(a, b, a.y > p.y, b.y > p.y, side);
+}
+
+bool _edgeMissesRay(_Point2 a, _Point2 b, _Point2 p) =>
+    (p.y < a.y && p.y < b.y) ||
+    (p.y > a.y && p.y > b.y) ||
+    (p.x > a.x && p.x > b.x);
+
+bool _withinSegmentBounds(_Point2 a, _Point2 b, _Point2 p) =>
+    p.x >= math.min(a.x, b.x) &&
+    p.x <= math.max(a.x, b.x) &&
+    p.y >= math.min(a.y, b.y) &&
+    p.y <= math.max(a.y, b.y);
+
+_RayCrossing _limitCrossing(_Point2 a, _Point2 b, _Point2 p, _Point2 d) {
+  // Equality uses the direction sign, never a sampled epsilon.
+  final aY = _limitCompare(p.y, d.y, a.y);
+  final bY = _limitCompare(p.y, d.y, b.y);
+  if (_edgeMissesLimitRay(a, b, p, d, aY, bY)) return _RayCrossing.none;
+  final constant = _orientation(a, b, p);
+  final derivative = constant == 0 ? _directionOrientation(a, b, d) : 0;
+  final side = constant != 0 ? constant : derivative;
+  if (constant == 0 &&
+      derivative == 0 &&
+      _withinLimitSegmentBounds(a, b, p, d)) {
+    return _RayCrossing.boundary;
+  }
+  return _crossesRight(a, b, aY < 0, bY < 0, side);
+}
+
+bool _edgeMissesLimitRay(
+  _Point2 a,
+  _Point2 b,
+  _Point2 p,
+  _Point2 d,
+  int aY,
+  int bY,
+) =>
+    (aY < 0 && bY < 0) ||
+    (aY > 0 && bY > 0) ||
+    (_limitCompare(p.x, d.x, a.x) > 0 && _limitCompare(p.x, d.x, b.x) > 0);
+
+bool _withinLimitSegmentBounds(_Point2 a, _Point2 b, _Point2 p, _Point2 d) =>
+    _limitCompare(p.x, d.x, math.min(a.x, b.x)) >= 0 &&
+    _limitCompare(p.x, d.x, math.max(a.x, b.x)) <= 0 &&
+    _limitCompare(p.y, d.y, math.min(a.y, b.y)) >= 0 &&
+    _limitCompare(p.y, d.y, math.max(a.y, b.y)) <= 0;
+
+_RayCrossing _crossesRight(
+  _Point2 a,
+  _Point2 b,
+  bool aAbove,
+  bool bAbove,
+  int side,
+) {
+  // Half-open endpoints count shared vertices once; horizontal edges do not count.
+  if (aAbove != bAbove) {
+    final crossesToRight = b.y > a.y ? side > 0 : side < 0;
+    if (crossesToRight) return _RayCrossing.crosses;
+  }
+  return _RayCrossing.none;
 }
 
 int _limitCompare(double value, double derivative, double boundary) {
@@ -378,13 +414,8 @@ int _orientation(_Point2 a, _Point2 b, _Point2 p) {
   if (a.y == b.y) return _compare(b.x, a.x) * _compare(p.y, a.y);
   final left = (a.x - p.x) * (b.y - p.y);
   final right = (a.y - p.y) * (b.x - p.x);
-  final det = left - right;
-  // A deliberately conservative floating filter. Ambiguous signs, underflow,
-  // and overflow are all resolved using the exact represented input values.
-  final sum = left.abs() + right.abs();
-  if (det.isFinite && sum.isFinite && sum > 1e-280 && det.abs() > sum * 1e-14) {
-    return det > 0 ? 1 : -1;
-  }
+  final filtered = _filteredDeterminantSign(left, right);
+  if (filtered != null) return filtered;
   final ax = _Dyadic.fromDouble(a.x) - _Dyadic.fromDouble(p.x);
   final ay = _Dyadic.fromDouble(a.y) - _Dyadic.fromDouble(p.y);
   final bx = _Dyadic.fromDouble(b.x) - _Dyadic.fromDouble(p.x);
@@ -398,16 +429,23 @@ int _directionOrientation(_Point2 a, _Point2 b, _Point2 direction) {
   if (a.y == b.y) return _compare(b.x, a.x) * _compare(direction.y, 0);
   final left = (b.x - a.x) * direction.y;
   final right = (b.y - a.y) * direction.x;
-  final det = left - right;
-  final sum = left.abs() + right.abs();
-  if (det.isFinite && sum.isFinite && sum > 1e-280 && det.abs() > sum * 1e-14) {
-    return det > 0 ? 1 : -1;
-  }
+  final filtered = _filteredDeterminantSign(left, right);
+  if (filtered != null) return filtered;
   final ex = _Dyadic.fromDouble(b.x) - _Dyadic.fromDouble(a.x);
   final ey = _Dyadic.fromDouble(b.y) - _Dyadic.fromDouble(a.y);
   final dx = _Dyadic.fromDouble(direction.x);
   final dy = _Dyadic.fromDouble(direction.y);
   return ((ex * dy) - (ey * dx)).mantissa.sign;
+}
+
+int? _filteredDeterminantSign(double left, double right) {
+  final det = left - right;
+  // Ambiguous signs, underflow and overflow use the exact dyadic fallback.
+  final sum = left.abs() + right.abs();
+  if (det.isFinite && sum.isFinite && sum > 1e-280 && det.abs() > sum * 1e-14) {
+    return det > 0 ? 1 : -1;
+  }
+  return null;
 }
 
 int _compare(double a, double b) => a < b ? -1 : (a > b ? 1 : 0);

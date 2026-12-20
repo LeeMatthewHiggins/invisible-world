@@ -1,0 +1,5 @@
+# Local captures and frozen comparison copies are not application sources.
+exclude:
+  - audit/**
+  - artifacts/**
+  - build/**

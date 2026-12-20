@@ -23,16 +23,11 @@ mixin PlaygroundPainting on SceneCanvas {
         ? model.world.player + const V3(0, 1.1, 0)
         : V3(model.world.player.x * .08, 1.0, model.world.player.z * .04);
     final radius = model.followCamera ? model.zoom * .55 : model.zoom;
-    final eye =
-        target +
-        V3(
-          math.sin(model.yaw) * math.cos(model.pitch) * radius,
-          math.sin(model.pitch) * radius,
-          math.cos(model.yaw) * math.cos(model.pitch) * radius,
-        );
-    final camera = Camera3(
-      eye,
-      target,
+    final camera = Camera3.orbit(
+      target: target,
+      yaw: model.yaw,
+      pitch: model.pitch,
+      radius: radius,
       focal: math.min(viewport.width * .99, area.height * 1.37),
     );
     model.stats = renderer.draw(

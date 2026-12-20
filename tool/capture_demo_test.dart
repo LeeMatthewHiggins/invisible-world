@@ -70,6 +70,71 @@ class _WalkRoute {
   }
 }
 
+class _CaptureTour {
+  final DemoModel model;
+  final _route = _WalkRoute();
+  bool _enteredLab = false;
+
+  _CaptureTour(this.model);
+
+  void advance(int frame, double t) {
+    if (t < 9) {
+      _playground(frame, t);
+    } else {
+      _lab(t);
+    }
+    model.time = t;
+  }
+
+  void _playground(int frame, double t) {
+    if (frame > 0) {
+      _route.advance(model, 1 / _fps, walking: t < 6);
+    }
+    model.tab = DemoTab.playground;
+    model.selectMode(t < 6 ? RenderMode.hiddenLine : RenderMode.qi);
+    final walkMotion = _smooth(t / 6);
+    final orbitMotion = _smooth((t - 6) / 3);
+    model.yaw = t < 6 ? .42 - .50 * walkMotion : -.08 + .95 * orbitMotion;
+    model.pitch = t < 6 ? .62 + .06 * walkMotion : .68 - .17 * orbitMotion;
+    final startZoom = _portrait ? 26.5 : 29.0;
+    model.zoom = t < 6 ? startZoom + walkMotion : startZoom + 1;
+  }
+
+  void _lab(double t) {
+    if (!_enteredLab) {
+      model.selectTab(DemoTab.lab);
+      model.scene = LabScene.overlappingSolids;
+      model.mode = RenderMode.qi;
+      _enteredLab = true;
+    }
+    final labMotion = _smooth((t - 9) / (1 - 1 / _fps));
+    model.yaw = -.12 + .24 * labMotion;
+    model.pitch = .12;
+    model.zoom = 14;
+    model.probe = .04 + .92 * labMotion;
+  }
+}
+
+Future<void> _captureFrame(
+  DemoPainter painter,
+  Directory frames,
+  int frame,
+) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder)
+    ..scale(_width / _logicalWidth, _height / _logicalHeight);
+  painter.paint(canvas, const ui.Size(_logicalWidth, _logicalHeight));
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(_width, _height);
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  final file = File(
+    '${frames.path}/frame_${frame.toString().padLeft(4, '0')}.png',
+  );
+  await file.writeAsBytes(bytes!.buffer.asUint8List());
+  image.dispose();
+  picture.dispose();
+}
+
 Future<void> _loadFonts() async {
   final loader = FontLoader('Roboto');
   for (final name in ['Regular', 'Medium', 'Bold']) {
@@ -92,58 +157,18 @@ void main() {
         initialUri: Uri.parse('https://capture.invalid/'),
       );
       final painter = DemoPainter(model);
-      final route = _WalkRoute();
+      final tour = _CaptureTour(model);
       final records = <Map<String, Object>>[];
-      var enteredLab = false;
       for (var frame = 0; frame < _frameCount; frame++) {
         final t = frame / _fps;
-        if (t < 9) {
-          if (frame > 0) {
-            route.advance(model, 1 / _fps, walking: t < 6);
-          }
-          model.tab = DemoTab.playground;
-          model.selectMode(t < 6 ? RenderMode.hiddenLine : RenderMode.qi);
-          final walkMotion = _smooth(t / 6);
-          final orbitMotion = _smooth((t - 6) / 3);
-          model.yaw = t < 6 ? .42 - .50 * walkMotion : -.08 + .95 * orbitMotion;
-          model.pitch = t < 6
-              ? .62 + .06 * walkMotion
-              : .68 - .17 * orbitMotion;
-          final startZoom = _portrait ? 26.5 : 29.0;
-          model.zoom = t < 6 ? startZoom + walkMotion : startZoom + 1;
-        } else {
-          if (!enteredLab) {
-            model.selectTab(DemoTab.lab);
-            model.scene = LabScene.overlappingSolids;
-            model.mode = RenderMode.qi;
-            enteredLab = true;
-          }
-          final labMotion = _smooth((t - 9) / (1 - 1 / _fps));
-          model.yaw = -.12 + .24 * labMotion;
-          model.pitch = .12;
-          model.zoom = 14;
-          model.probe = .04 + .92 * labMotion;
-        }
-        model.time = t;
+        tour.advance(frame, t);
         expect(
           model.tab,
           isNot(DemoTab.paper),
           reason: 'The paper must never appear',
         );
         expect(model.world.player.y, greaterThanOrEqualTo(0));
-        final recorder = ui.PictureRecorder();
-        final canvas = ui.Canvas(recorder)
-          ..scale(_width / _logicalWidth, _height / _logicalHeight);
-        painter.paint(canvas, const ui.Size(_logicalWidth, _logicalHeight));
-        final picture = recorder.endRecording();
-        final image = await picture.toImage(_width, _height);
-        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-        final file = File(
-          '${frames.path}/frame_${frame.toString().padLeft(4, '0')}.png',
-        );
-        await file.writeAsBytes(bytes!.buffer.asUint8List());
-        image.dispose();
-        picture.dispose();
+        await _captureFrame(painter, frames, frame);
         records.add({
           'frame': frame,
           'seconds': t,
