@@ -1,4 +1,4 @@
-import Std
+import Init
 
 /-!
 Exact rational geometry corresponding to the ordinary-crossing calculations in
