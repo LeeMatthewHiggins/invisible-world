@@ -4,20 +4,25 @@ import '../demo_model.dart';
 import '../geometry.dart';
 import 'canvas_surface.dart';
 import 'control_layout.dart';
+import 'lab_inspection.dart';
 import 'palette.dart';
 import '../lab.dart';
 import '../renderer.dart';
 
 mixin LessonPainting on SceneCanvas {
+  bool get _inspectContours =>
+      model.tab == DemoTab.lab || model.paperStep == PaperLesson.contours;
+
   Camera3 labCamera(Rect area) {
     final radius = model.zoom;
     final target = const V3(0, 0, 1);
+    final heightScale = model.scene == LabScene.concaveSolid ? 2.15 : 2.7;
     return Camera3.orbit(
       target: target,
       yaw: model.yaw,
       pitch: model.pitch,
       radius: radius,
-      focal: math.min(area.width * .95, area.height * 2.7),
+      focal: math.min(area.width * .95, area.height * heightScale),
     );
   }
 
@@ -29,13 +34,17 @@ mixin LessonPainting on SceneCanvas {
     final camera = labCamera(area);
     final faces = labScene(model.scene);
     model.stats = renderer.draw(canvas, area, faces, camera, model.mode);
-    final trace = QuantitativeVisibility(
-      faces,
-      camera.position,
-    ).trace(probeStart, probeEnd);
+    final engine = QuantitativeVisibility(faces, camera.position);
+    final trace = engine.trace(
+      probeStart,
+      probeEnd,
+      inspectContours: _inspectContours,
+    );
+    final inspection = LabInspection(trace, model.probe);
+    if (_inspectContours) _selectedContours(camera, area, engine, inspection);
     _probeEdge(camera, area, trace.spans);
     _diagramCaption(l);
-    _inspector(l, trace);
+    _inspector(l, inspection);
   }
 
   void _labBackground() {
@@ -134,27 +143,15 @@ mixin LessonPainting on SceneCanvas {
     );
   }
 
-  void _inspector(LessonLayout l, QiTrace trace) {
+  void _inspector(LessonLayout l, LabInspection inspection) {
     final left = l.left, width = l.width;
     final inspector = l.inspector;
     rect(inspector, const Color(0xff112232), border: line);
-    final count =
-        trace.spans
-            .where(
-              (e) =>
-                  model.probe >= e.start - 1e-8 && model.probe <= e.end + 1e-8,
-            )
-            .firstOrNull
-            ?.count ??
-        0;
-    label('EDGE A–B', left + 18, inspector.top + 15);
-    text(
-      _inspectorDescription(trace),
-      left + 20,
-      inspector.top + 36,
-      size: 11,
-      color: muted,
-      width: width - 40,
+    final count = inspection.span.count;
+    label(
+      'A–B · SPAN ${inspection.spanIndex + 1}/${inspection.trace.spans.length}',
+      left + 18,
+      inspector.top + 15,
     );
     text(
       'QI = $count',
@@ -164,32 +161,46 @@ mixin LessonPainting on SceneCanvas {
       color: qiColor(count),
       weight: FontWeight.w700,
     );
-    _probeTrack(l.probeRect, trace.spans);
+    if (!_inspectContours) {
+      text(
+        'Drag the white probe to read the count.',
+        left + 20,
+        inspector.top + 36,
+        size: 11,
+        color: muted,
+        width: width - 40,
+      );
+    }
+    _probeTrack(l.probeRect, inspection);
     text(
-      count == 0
+      _inspectContours
+          ? _eventDescription(inspection)
+          : count == 0
           ? 'Visible · no sheet in front'
           : 'Hidden · $count ${count == 1 ? 'sheet' : 'sheets'} in front',
       left + 20,
       inspector.bottom - 23,
       size: 11,
-      color: muted,
+      color: _inspectContours && inspection.event != null
+          ? _contourColor
+          : muted,
+      width: width - 40,
     );
   }
 
-  String _inspectorDescription(QiTrace trace) {
-    if (model.tab == DemoTab.paper && model.paperStep != PaperLesson.contours) {
-      return 'Drag the white probe to read the count.';
+  String _eventDescription(LabInspection inspection) {
+    final event = inspection.event;
+    if (event == null) {
+      return 'No crossings · QI stays ${inspection.span.count}';
     }
-    final changes = trace.crossings.isEmpty
-        ? 'none'
-        : trace.crossings
-              .map((e) => e.change > 0 ? '+${e.change}' : '${e.change}')
-              .join('  ');
-    return 'Start ${trace.seed}  ·  changes $changes';
+    final contours = event.contours.map((c) => 'C${c.index + 1}').join(' + ');
+    return '$contours · ${_signed(event.change)} · QI ${inspection.before} to ${inspection.after}';
   }
 
-  void _probeTrack(Rect track, List<QiSpan> spans) {
-    for (final span in spans) {
+  String _signed(int change) => change > 0 ? '+$change' : '$change';
+
+  void _probeTrack(Rect track, LabInspection inspection) {
+    for (final span in inspection.trace.spans) {
       rect(
         Rect.fromLTRB(
           track.left + track.width * span.start,
@@ -211,6 +222,20 @@ mixin LessonPainting on SceneCanvas {
         );
       }
     }
+    if (_inspectContours) _crossingTicks(track, inspection);
+    final selected = inspection.span;
+    canvas.drawRect(
+      Rect.fromLTRB(
+        track.left + track.width * selected.start,
+        track.top,
+        track.left + track.width * selected.end,
+        track.bottom,
+      ),
+      Paint()
+        ..color = white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
     canvas.drawCircle(
       Offset(track.left + track.width * model.probe, track.center.dy),
       10,
@@ -221,6 +246,86 @@ mixin LessonPainting on SceneCanvas {
       4,
       Paint()..color = ink,
     );
+  }
+
+  void _crossingTicks(Rect track, LabInspection inspection) {
+    for (var i = 0; i < inspection.trace.crossings.length; i++) {
+      final event = inspection.trace.crossings[i];
+      final x = track.left + track.width * event.t;
+      final color = i == inspection.eventIndex ? _contourColor : muted;
+      canvas.drawLine(
+        Offset(x, track.top - 5),
+        Offset(x, track.bottom),
+        Paint()..color = color,
+      );
+      text(
+        _signed(event.change),
+        x - 7,
+        track.top - 23,
+        size: 11,
+        color: color,
+      );
+    }
+  }
+
+  static const _contourColor = Color(0xffffd66b);
+
+  void _selectedContours(
+    Camera3 camera,
+    Rect area,
+    QuantitativeVisibility engine,
+    LabInspection inspection,
+  ) {
+    final event = inspection.event;
+    if (event == null) return;
+    canvas.save();
+    canvas.clipRect(area);
+    for (final contour in event.contours) {
+      final direction = contour.b - contour.a;
+      final spans = engine
+          .trace(contour.a, contour.b, reuseEndpoint: false)
+          .spans;
+      for (final span in spans) {
+        final start = camera.project(contour.a + direction * span.start, area);
+        final end = camera.project(contour.a + direction * span.end, area);
+        if (start == null || end == null) continue;
+        _contourSegment(start, end, hidden: span.count > 0);
+      }
+    }
+    final crossing = camera.project(
+      probeStart + (probeEnd - probeStart) * event.t,
+      area,
+    );
+    if (crossing != null) {
+      canvas.drawCircle(
+        crossing,
+        7,
+        Paint()
+          ..color = _contourColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+    }
+    canvas.restore();
+  }
+
+  void _contourSegment(Offset start, Offset end, {required bool hidden}) {
+    final paint = Paint()
+      ..color = _contourColor
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    if (!hidden) {
+      canvas.drawLine(start, end, paint);
+      return;
+    }
+    final direction = end - start, length = direction.distance;
+    for (var at = 0.0; at < length; at += 12) {
+      canvas.drawLine(
+        start + direction * (at / length),
+        start + direction * (math.min(at + 6, length) / length),
+        paint,
+      );
+    }
   }
 
   void labSidebar() {
@@ -249,7 +354,7 @@ mixin LessonPainting on SceneCanvas {
       text(
         _sidebarDescription(),
         28,
-        455,
+        model.tab == DemoTab.paper ? 455 : 497,
         size: 14,
         color: muted,
         width: 274,

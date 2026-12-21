@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/geometry.dart';
 import 'package:invisible_world/renderer.dart';
-import 'support/legacy_interval_visibility.dart';
 
 List<Face3> box(double x, double y, double z, double w, double h, double d) {
   final a = V3(x - w / 2, y - h / 2, z - d / 2),
@@ -92,6 +91,63 @@ void main() {
     expect(trace.crossings[0].t, closeTo((6 - 10 / 5.5) / 12, 1e-8));
     expect(trace.crossings[1].t, closeTo((6 + 10 / 5.5) / 12, 1e-8));
     expect(trace.crossings.map((e) => e.change), [1, -1]);
+  });
+
+  test('inspection identifies actual contours without changing the trace', () {
+    final faces = box(0, 0, 4, 2, 2, 1);
+    final plain = QuantitativeVisibility(faces, eye).trace(a, b);
+    final inspected = QuantitativeVisibility(
+      faces,
+      eye,
+    ).trace(a, b, inspectContours: true);
+    expect(plain.crossings.every((e) => e.contours.isEmpty), isTrue);
+    expect(inspected.seed, plain.seed);
+    expect(
+      inspected.crossings.map((e) => (e.t, e.change)),
+      plain.crossings.map((e) => (e.t, e.change)),
+    );
+    expect(
+      inspected.spans.map((s) => (s.start, s.end, s.count)),
+      plain.spans.map((s) => (s.start, s.end, s.count)),
+    );
+    for (final event in inspected.crossings) {
+      final contour = event.contours.single;
+      expect(faces.contains(contour.face), isTrue);
+      expect(contour.a.z, 4.5);
+      expect(contour.b.z, 4.5);
+      expect(contour.a.x, event.change > 0 ? -1 : 1);
+      expect(contour.b.x, contour.a.x);
+      final point = a + (b - a) * event.t;
+      final plane = (contour.a - eye).cross(contour.b - eye);
+      expect(plane.dot(point - eye), closeTo(0, 1e-12));
+    }
+    final again = QuantitativeVisibility(
+      faces,
+      eye,
+    ).trace(a, b, inspectContours: true);
+    expect(
+      again.crossings.map((e) => e.contours.single.index),
+      inspected.crossings.map((e) => e.contours.single.index),
+    );
+    expect(
+      () => inspected.crossings.first.contours.clear(),
+      throwsUnsupportedError,
+    );
+  });
+
+  test('coincident crossings retain every contributing contour', () {
+    final faces = [...box(0, 0, 4, 2, 2, 1), ...box(0, 0, 7, 1, 1, .5)];
+    final trace = QuantitativeVisibility(
+      faces,
+      eye,
+    ).trace(a, b, inspectContours: true);
+    expect(trace.spans.map((s) => s.count), [0, 2, 0]);
+    expect(trace.crossings.map((e) => e.change), [2, -2]);
+    for (final event in trace.crossings) {
+      expect(event.contours, hasLength(2));
+      expect(event.contours.map((c) => c.index).toSet(), hasLength(2));
+      expect(event.contours.map((c) => c.a.z).toSet(), {4.5, 7.25});
+    }
   });
 
   test('two overlapping silhouettes propagate 0,1,2,1,0', () {
@@ -210,11 +266,13 @@ void main() {
       const V3(1, 1, 0),
       const V3(-1, 1, 0),
     ]);
-    final trace = QuantitativeVisibility([
-      face,
-    ], eye).trace(const V3(-2.2, 2.2, -1), const V3(0, 0, -1));
+    final trace = QuantitativeVisibility(
+      [face],
+      eye,
+    ).trace(const V3(-2.2, 2.2, -1), const V3(0, 0, -1), inspectContours: true);
     expect(trace.spans.map((s) => s.count), [0, 1]);
     expect(trace.crossings.single.change, 1);
+    expect(trace.crossings.single.contours, hasLength(2));
     expect(trace.cornerCorrections, 1);
     expect(trace.cornerReseeds, 0);
   });
@@ -276,44 +334,6 @@ void main() {
     final visibility = QuantitativeVisibility(concaveL(), const V3(4, 3, 4));
     expect(visibility.cornerOffset(const V3(1, 1, 1), const V3(1, -1, 1)), 0);
   });
-  test('world extension handles a target edge piercing a bounded face', () {
-    final face = Face3([
-      const V3(-1, -1, 4),
-      const V3(1, -1, 4),
-      const V3(1, 1, 4),
-      const V3(-1, 1, 4),
-    ]);
-    final spans = FaceIntervalVisibility([
-      face,
-    ], eye).trace(const V3(0, 0, 6), const V3(0, 0, 0));
-    expect(spans.map((s) => s.count), [0, 1]);
-    expect(spans[0].end, closeTo(1 / 3, 1e-6));
-  });
-
-  test(
-    'world extension agrees with direct ray tests for intersecting boxes',
-    () {
-      final faces = [
-        ...box(-0.3, 0, 4, 3, 2, 2),
-        ...box(0.7, 0.2, 4.5, 2, 2, 2),
-      ];
-      final extension = FaceIntervalVisibility(faces, eye);
-      for (final ends in [
-        (a: const V3(-4, 0, 6), b: const V3(4, 0, 0)),
-        (a: const V3(0, 0, 7), b: const V3(0, 0, 0)),
-        (a: const V3(-5, 0, 0), b: const V3(5, 0, 0)),
-      ]) {
-        final spans = extension.trace(ends.a, ends.b);
-        for (final span in spans) {
-          final t = (span.start + span.end) / 2;
-          expect(
-            span.count,
-            rayReference(ends.a + (ends.b - ends.a) * t, faces, eye),
-          );
-        }
-      }
-    },
-  );
   test('connected concave surface boundaries match direct ray visibility', () {
     final faces = concaveL();
     for (final eye in [

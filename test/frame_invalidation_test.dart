@@ -67,11 +67,24 @@ void main() {
     expect(identical(first, world.faces), isTrue);
     world.player = V3(world.player.x, world.player.y, world.player.z);
     expect(identical(first, world.faces), isTrue);
-    // Winning changes the HUD, not the geometry of the line-drawn star.
+    // A locked goal is absent, so changing only won leaves this mesh unchanged.
     world.won = true;
     expect(identical(first, world.faces), isTrue);
     expect(() => first.clear(), throwsUnsupportedError);
     expect(world.faces, isNotEmpty);
+  });
+
+  test('unlocking and collecting the goal updates the cached mesh', () {
+    final world = World();
+    expect(world.faces.where((face) => face.tag == 'goal'), isEmpty);
+    for (final coin in world.coins) {
+      coin.collected = true;
+    }
+    final unlocked = world.faces;
+    expect(unlocked.where((face) => face.tag == 'goal'), isNotEmpty);
+    world.won = true;
+    expect(identical(unlocked, world.faces), isFalse);
+    expect(world.faces.where((face) => face.tag == 'goal'), isEmpty);
   });
 
   test(

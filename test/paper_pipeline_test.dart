@@ -146,6 +146,54 @@ void _assertSpans(
   }
 }
 
+void _assertContourProvenance(
+  QiTrace trace,
+  V3 a,
+  V3 b,
+  V3 eye,
+  List<Face3> faces,
+  String reason,
+) {
+  expect(trace.spans.length, trace.crossings.length + 1, reason: reason);
+  final boundaryEdges = _edges(faces);
+  for (var i = 0; i < trace.crossings.length; i++) {
+    final event = trace.crossings[i];
+    expect(event.contours, isNotEmpty, reason: reason);
+    expect(trace.spans[i].end, event.t, reason: reason);
+    expect(trace.spans[i + 1].start, event.t, reason: reason);
+    expect(
+      trace.spans[i + 1].count - trace.spans[i].count,
+      event.change,
+      reason: reason,
+    );
+    final point = a + (b - a) * event.t;
+    final ray = point - eye;
+    for (final contour in event.contours) {
+      expect(
+        boundaryEdges.containsKey(_edge(contour.a, contour.b)),
+        isTrue,
+        reason: reason,
+      );
+      expect(faces.contains(contour.face), isTrue, reason: reason);
+      // Independently project the target point to the source face and check
+      // that it actually lies on the reported finite, nearer contour segment.
+      final n = contour.face.normal;
+      final depth = n.dot(contour.a - eye) / n.dot(ray);
+      expect(depth, greaterThan(0), reason: reason);
+      expect(depth, lessThan(1), reason: reason);
+      final hit = eye + ray * depth;
+      final edge = contour.b - contour.a;
+      final u = (hit - contour.a).dot(edge) / edge.dot(edge);
+      expect(u, inInclusiveRange(-1e-7, 1 + 1e-7), reason: reason);
+      expect(
+        (hit - (contour.a + edge * u)).length,
+        lessThan(1e-7),
+        reason: reason,
+      );
+    }
+  }
+}
+
 void main() {
   test(
     'concave L face seeds QI inside its left leg instead of its convex kernel',
@@ -159,12 +207,7 @@ void main() {
         V3(-2, 2, 5),
       ]);
       const eye = V3(0, 0, 10), a = V3(-3.1, .8, 0), b = V3(-2.9, 1.2, 0);
-      final spans = traceMaterialEdge(
-        QuantitativeVisibility([f], eye),
-        MaterialGeometry([f]),
-        a,
-        b,
-      );
+      final spans = QuantitativeVisibility([f], eye).trace(a, b).spans;
       expect(spans.map((s) => s.count), [1]);
       _assertSpans(spans, a, b, _RayOracle([f], eye), 'concave L');
     },
@@ -180,12 +223,7 @@ void main() {
         ],
       );
       const eye = V3(0, 0, 10), a = V3(-6, .1, 0), b = V3(6, .1, 0);
-      final spans = traceMaterialEdge(
-        QuantitativeVisibility([f], eye),
-        MaterialGeometry([f]),
-        a,
-        b,
-      );
+      final spans = QuantitativeVisibility([f], eye).trace(a, b).spans;
       expect(spans.map((s) => s.count), [0, 1, 0, 1, 0]);
       _assertSpans(spans, a, b, _RayOracle([f], eye), 'hole');
     },
@@ -196,54 +234,53 @@ void main() {
         Face3([V3(-1, -1, z), V3(1, -1, z), V3(1, 1, z), V3(-1, 1, z)]);
     final faces = [sheet(5), sheet(5.0000004)];
     const eye = V3(0, 0, 10), a = V3(-3, .1, 0), b = V3(3, .1, 0);
-    final spans = traceMaterialEdge(
-      QuantitativeVisibility(faces, eye),
-      MaterialGeometry(faces),
-      a,
-      b,
-    );
+    final spans = QuantitativeVisibility(faces, eye).trace(a, b).spans;
     expect(spans.map((s) => s.count), [0, 1, 2, 1, 0]);
     _assertSpans(spans, a, b, _RayOracle(faces, eye), 'near-coincident sheets');
   });
 
   test(
-    'intersecting compound boxes use material partition plus contour propagation',
+    'separated closed boxes use contour propagation without geometric repair',
     () {
       final faces = [
         ...rotatedBox(const V3(0, 0, 2), 1, .23),
-        ...rotatedBox(const V3(.6, .2, 2.4), 1.1, -.3),
+        ...rotatedBox(const V3(3.6, .2, 2.4), 1.1, -.3),
       ];
-      final geometry = MaterialGeometry(faces);
-      var partitioned = 0, probes = 0;
+      expect(auditMaterialGeometry(faces).issues, isEmpty);
+      var probes = 0;
       for (final eye in const [V3(5, 3, 9), V3(-4, -2, 8), V3(1, 4, -8)]) {
         final engine = QuantitativeVisibility(faces, eye),
             oracle = _RayOracle(faces, eye);
         for (final edges in _edges(faces).values) {
           final (a, b, _) = edges.first;
-          if (geometry.cuts(a, b).length > 2) partitioned++;
-          final spans = traceMaterialEdge(engine, geometry, a, b);
+          final spans = engine.trace(a, b).spans;
           _assertSpans(
             spans,
             a,
             b,
             oracle,
-            'compound box, eye ${_point(eye)}, edge ${_edge(a, b)}',
+            'separated boxes, eye ${_point(eye)}, edge ${_edge(a, b)}',
           );
           probes += spans.length;
         }
       }
-      expect(partitioned, greaterThan(0));
       expect(probes, greaterThan(72));
     },
   );
 
   test(
-    'full-world visible material spans agree with direct rays above and below',
+    'sampled playground spans match direct rays and cite actual nearer contours',
     () {
       final world = World();
       var probes = 0, edgesChecked = 0;
       for (final time in [0.0, 1.3]) {
         world.time = time;
+        final audit = auditMaterialGeometry(world.faces);
+        expect(
+          audit.issues,
+          isEmpty,
+          reason: 'time $time: ${audit.issues.take(12).join('; ')}',
+        );
         for (final eye in const [
           V3(13.4, 10.7, 22.3),
           V3(15.7, -8.4, 18.3),
@@ -251,8 +288,7 @@ void main() {
           V3(-11.4, 12.6, -21.7),
         ]) {
           final faces = _orientedPhysicalFaces(world.faces, eye);
-          final geometry = MaterialGeometry(faces),
-              engine = QuantitativeVisibility(faces, eye),
+          final engine = QuantitativeVisibility(faces, eye),
               oracle = _RayOracle(faces, eye);
           final candidates = _edges(faces).values.where((edge) {
             if (!edge.any(
@@ -268,7 +304,16 @@ void main() {
           for (var sample = 0; sample < 160; sample++) {
             final index = (sample * candidates.length / 160).floor();
             final (a, b, fi) = candidates[index].first;
-            final spans = traceMaterialEdge(engine, geometry, a, b);
+            final trace = engine.trace(a, b, inspectContours: true);
+            final spans = trace.spans;
+            _assertContourProvenance(
+              trace,
+              a,
+              b,
+              eye,
+              faces,
+              'time $time face $fi',
+            );
             _assertSpans(
               spans,
               a,

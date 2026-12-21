@@ -21,13 +21,13 @@ The playground opens in **Visible Only**, drawing only edge intervals with QI = 
 | P | Pause or resume |
 | C | Toggle overview / follow camera |
 
-The interface includes on-screen controls. Select `?` for the controls and objective. The lab's probe shows how quantitative invisibility changes along an edge.
+The interface includes on-screen controls. Select `?` for the controls and objective. The lab's probe shows how quantitative invisibility changes along an edge, including a concave L-solid. Move the probe to inspect a signed event and its contributing contour.
 
 ## The paper
 
 Quantitative invisibility (QI) counts the front-facing surface sheets hiding a point from the eye. A point is visible when QI is zero. Appel measures an initial count, then updates it as a line passes behind contours: entering occlusion adds one and leaving subtracts one. With two overlapping blockers, an edge can have the counts `0 → 1 → 2 → 1 → 0`.
 
-The demo's visible-only and QI-color views use contour propagation over planar faces. Geometry preparation and numerical handling support the interactive scenes; the game, camera, physics, and collectibles are additions to the paper's hidden-line drawing method.
+The demo's visible-only and QI-color views use contour propagation over planar faces. The playground uses closed, consistently wound meshes whose material edges do not pierce other faces; the game, camera, physics, and collectibles are additions to the paper's hidden-line drawing method.
 
 - [Original paper, ACM, 1967, pp. 387–393](https://doi.org/10.1145/800196.806007)
 - [Original paper scan hosted by Ohio State](https://ohiostate.pressbooks.pub/app/uploads/sites/45/2017/09/appel-hidden.pdf)
@@ -76,7 +76,7 @@ Serve `build/web` through an HTTP server to preview the production build.
 - `lib/ui/` contains the Canvas painters and shared control layout used by painting, hit testing, and accessibility.
 - `lib/world.dart` runs gameplay; `lib/scene/` defines meshes and shared collision geometry.
 - `lib/visibility/` implements quantitative invisibility and contour-event processing. `lib/renderer.dart` projects and paints the results.
-- `lib/geometry.dart` and `lib/material_geometry.dart` provide geometry primitives and material-boundary processing.
+- `lib/geometry.dart` and `lib/material_geometry.dart` provide geometry primitives and explicit material-geometry validation.
 - `test/` covers geometry, visibility against independent ray queries, gameplay, rendering, and interaction regressions.
 
 ## Firebase Hosting

@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/geometry.dart';
-import 'package:invisible_world/material_geometry.dart';
 import 'package:invisible_world/renderer.dart';
 import 'package:invisible_world/world.dart';
 
@@ -76,7 +75,7 @@ Map<String, Object> _traceContents(QiTrace trace) => {
 };
 
 class _Coverage {
-  int traces = 0, crossings = 0, reusedEndpoints = 0, partitionedEdges = 0;
+  int traces = 0, crossings = 0, reusedEndpoints = 0;
 }
 
 void _compareEdges(
@@ -93,29 +92,19 @@ void _compareEdges(
     useContourBounds: false,
     useFaceBounds: false,
   );
-  final material = MaterialGeometry(faces);
   expect(accelerated.contourCount, linear.contourCount);
   for (var edgeIndex = 0; edgeIndex < edges.length; edgeIndex++) {
     final (a, b) = edges[edgeIndex];
-    final cuts = material.cuts(a, b);
-    if (cuts.length > 2) coverage.partitionedEdges++;
-    for (var i = 0; i + 1 < cuts.length; i++) {
-      // Preserve endpoint reuse exactly as traceMaterialEdge does: proper
-      // input intersections introduce new atoms, with new measurements.
-      final whole = cuts.length == 2;
-      final start = whole ? a : a + (b - a) * cuts[i];
-      final end = whole ? b : a + (b - a) * cuts[i + 1];
-      final expected = linear.trace(start, end, reuseEndpoint: whole);
-      final actual = accelerated.trace(start, end, reuseEndpoint: whole);
-      expect(
-        _traceContents(actual),
-        equals(_traceContents(expected)),
-        reason: '$context, edge $edgeIndex, material atom $i',
-      );
-      coverage.traces++;
-      coverage.crossings += actual.crossings.length;
-      if (actual.reusedEndpoint) coverage.reusedEndpoints++;
-    }
+    final expected = linear.trace(a, b);
+    final actual = accelerated.trace(a, b);
+    expect(
+      _traceContents(actual),
+      equals(_traceContents(expected)),
+      reason: '$context, whole edge $edgeIndex',
+    );
+    coverage.traces++;
+    coverage.crossings += actual.crossings.length;
+    if (actual.reusedEndpoint) coverage.reusedEndpoints++;
   }
 }
 
@@ -169,7 +158,6 @@ void main() {
       expect(coverage.traces, greaterThan(2500));
       expect(coverage.crossings, greaterThan(100));
       expect(coverage.reusedEndpoints, greaterThan(100));
-      expect(coverage.partitionedEdges, greaterThan(0));
     },
   );
 

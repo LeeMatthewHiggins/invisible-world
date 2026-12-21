@@ -24,7 +24,6 @@ void main() {
       validatePlanarFace(face);
       final roundoff = faceRoundoff(face);
       final normal = face.normal;
-      final material = MaterialGeometry([face]);
       expect(locateInFace(const V3(2, 2, 0), face), BoundaryLocation.outside);
       expect(locateInFace(const V3(.5, .5, 0), face), BoundaryLocation.inside);
 
@@ -41,15 +40,6 @@ void main() {
       expect(() => validatePlanarFace(face), returnsNormally);
       expect(locateInFace(const V3(2, 2, 0), face), BoundaryLocation.outside);
       expect(locateInFace(const V3(.5, .5, 0), face), BoundaryLocation.inside);
-      expect(material.cuts(const V3(.5, .5, -1), const V3(.5, .5, 1)), [
-        0,
-        .5,
-        1,
-      ]);
-      expect(
-        MaterialGeometry([face]).cuts(const V3(2, 2, -1), const V3(2, 2, 1)),
-        [0, 1],
-      );
     },
   );
 
