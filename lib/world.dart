@@ -37,6 +37,7 @@ class World {
     double step,
     double speed,
     bool grounded,
+    bool goalVisible,
   })?
   _cachedMeshState;
   List<(Coin, bool)> _cachedCoinState = const [];
@@ -57,6 +58,9 @@ class World {
   int get totalCoins => coins.length;
   int get coinsRequired => 8;
   V3 get goal => const V3(-3.3, 0.95, -1.55);
+  bool get goalVisible => collectedCoins >= coinsRequired && !won;
+  static const playerRadius = WorldDefinition.explorerRadius;
+  static const playerHeight = WorldDefinition.explorerHeight;
 
   World();
 
@@ -93,15 +97,21 @@ class World {
     bool jump = false,
     bool sprint = false,
   }) {
+    if (!dt.isFinite || dt <= 0) return;
     dt = dt.clamp(0, 0.05);
     time += dt;
     final input = _advanceMotion(dt, inputX, inputZ, sprint);
     _updateJump(jump);
-    final old = player;
-    final horizontal = _moveHorizontally(old, input.x, input.z, dt);
-    _moveVertically(old, horizontal.x, horizontal.z, dt);
-    _respawnIfFallen();
-    _updateCollectibles();
+    // Bound each displacement so narrow contacts cannot be skipped at low FPS.
+    final steps = (dt * 120).ceil();
+    final step = dt / steps;
+    for (var i = 0; i < steps; i++) {
+      final old = player;
+      final horizontal = _moveHorizontally(old, input.x, input.z, step);
+      _moveVertically(old, horizontal.x, horizontal.z, step);
+      _respawnIfFallen();
+      _updateCollectibles();
+    }
   }
 
   ({double x, double z}) _advanceMotion(
@@ -141,38 +151,44 @@ class World {
   ) {
     final nx = old.x + inputX * _speed * dt;
     final nz = old.z + inputZ * _speed * dt;
-    final position = _slideAlongPlatforms(old, nx, nz);
-    return _slideAlongPipes(old, position.x, position.z);
+    var x = nx, z = nz;
+    if (_blocked(x, old.z, old.y)) x = old.x;
+    if (_blocked(x, z, old.y)) z = old.z;
+    return (x: x, z: z);
   }
 
-  // Resolve the horizontal axes separately to slide along walls. Platforms
-  // precede pipes, and each Z test uses the X coordinate already resolved.
-  ({double x, double z}) _slideAlongPlatforms(V3 old, double nx, double nz) {
+  bool _blocked(double x, double z, double feet) {
     for (final p in platforms) {
-      if (!p.solid || old.y >= p.top - 0.05 || old.y + 1.1 <= p.bottom) {
-        continue;
-      }
-      if (p.contains(nx, old.z, 0.25) && !p.contains(old.x, old.z, 0.24)) {
-        nx = old.x;
-      }
-      if (p.contains(nx, nz, 0.25) && !p.contains(nx, old.z, 0.24)) {
-        nz = old.z;
+      if (p.solid &&
+          feet < p.top &&
+          feet + playerHeight > p.bottom &&
+          p.contains(x, z, playerRadius)) {
+        return true;
       }
     }
-    return (x: nx, z: nz);
+    for (final pipe in pipes) {
+      if (pipe.blocks(x, z, feet, playerRadius, playerHeight)) return true;
+    }
+    return feet < 0 &&
+        feet + playerHeight > -islandThickness &&
+        _overlapsIsland(x, z);
   }
 
-  ({double x, double z}) _slideAlongPipes(V3 old, double nx, double nz) {
-    for (final pipe in pipes) {
-      if (pipe.blocks(nx, old.z, old.y) &&
-          !pipe.blocks(old.x, old.z, old.y, .24)) {
-        nx = old.x;
-      }
-      if (pipe.blocks(nx, nz, old.y) && !pipe.blocks(nx, old.z, old.y, .24)) {
-        nz = old.z;
-      }
+  // Support/collision uses the whole character envelope. A center-only test
+  // lets its feet or arms pass through the island wall when stepping off.
+  bool _overlapsIsland(double x, double z) {
+    if (_onIsland(x, z)) return true;
+    for (var i = 0; i < _islandRim.length; i++) {
+      final a = _islandRim[i], b = _islandRim[(i + 1) % _islandRim.length];
+      final dx = b.x - a.x, dz = b.z - a.z;
+      final t = (((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)).clamp(
+        0.0,
+        1.0,
+      );
+      final px = x - a.x - t * dx, pz = z - a.z - t * dz;
+      if (px * px + pz * pz <= playerRadius * playerRadius) return true;
     }
-    return (x: nx, z: nz);
+    return false;
   }
 
   void _moveVertically(V3 old, double nx, double nz, double dt) {
@@ -190,7 +206,7 @@ class World {
 
   double? _landingHeight(V3 old, double nx, double ny, double nz) {
     double? landing;
-    if (_onIsland(nx, nz) && old.y >= -0.02 && ny <= 0) {
+    if (_overlapsIsland(nx, nz) && old.y >= 0 && ny <= 0) {
       landing = 0;
     }
     if (_verticalSpeed <= 0) {
@@ -209,7 +225,7 @@ class World {
     double ny,
     double top,
     double? landing,
-  ) => oldY >= top - 0.06 && ny <= top && (landing == null || top > landing);
+  ) => oldY >= top && ny <= top && (landing == null || top > landing);
 
   double? _platformLanding(
     double oldY,
@@ -219,7 +235,7 @@ class World {
     double? landing,
   ) {
     for (final p in platforms) {
-      if (p.contains(nx, nz, 0.12) &&
+      if (p.contains(nx, nz, playerRadius) &&
           _crossesLandingSurface(oldY, ny, p.top, landing)) {
         landing = p.top;
       }
@@ -235,11 +251,11 @@ class World {
     double? landing,
   ) {
     for (final pipe in pipes) {
-      if (pipe.supportsRim(nx, nz) &&
+      if (pipe.supportsRim(nx, nz, playerRadius) &&
           _crossesLandingSurface(oldY, ny, pipe.top, landing)) {
         landing = pipe.top;
       }
-      if (pipe.insideMouth(nx, nz, .12) &&
+      if (pipe.insideMouth(nx, nz, -playerRadius) &&
           _crossesLandingSurface(oldY, ny, Pipe.floorHeight, landing)) {
         landing = Pipe.floorHeight;
       }
@@ -256,17 +272,27 @@ class World {
     }
   }
 
+  V3 _coinPosition(int index) =>
+      coins[index].position + V3(0, math.sin(time * 2.7 + index) * 0.09, 0);
+
+  V3 get _goalPosition => goal + V3(0, 0.22 * math.sin(time * 1.8), 0);
+
+  bool _touchesCollectible(V3 center, double radius, double halfHeight) {
+    final dx = player.x - center.x, dz = player.z - center.z;
+    final reach = playerRadius + radius + .01;
+    return dx * dx + dz * dz < reach * reach &&
+        player.y + WorldDefinition.explorerMinY < center.y + halfHeight &&
+        player.y + playerHeight > center.y - halfHeight;
+  }
+
   void _updateCollectibles() {
-    for (final coin in coins) {
-      if (!coin.collected &&
-          (player + const V3(0, 0.7, 0) - coin.position).length < 0.9) {
-        coin.collected = true;
+    for (var i = 0; i < coins.length; i++) {
+      if (!coins[i].collected &&
+          _touchesCollectible(_coinPosition(i), .27, .31)) {
+        coins[i].collected = true;
       }
     }
-    if (collectedCoins >= coinsRequired &&
-        (player + const V3(0, 0.75, 0) - goal).length < 1.2) {
-      won = true;
-    }
+    if (goalVisible && _touchesCollectible(_goalPosition, .69, .65)) won = true;
   }
 
   bool _coinsMatchCache() {
@@ -293,6 +319,7 @@ class World {
       step: _step,
       speed: _speed,
       grounded: grounded,
+      goalVisible: goalVisible,
     );
     final sameCoins = _coinsMatchCache();
     if (_cachedFaces != null && state == _cachedMeshState && sameCoins) {
@@ -301,14 +328,10 @@ class World {
     final result = List<Face3>.of(_landscape);
     for (var i = 0; i < coins.length; i++) {
       if (coins[i].collected) continue;
-      final p = coins[i].position + V3(0, math.sin(time * 2.7 + i) * 0.09, 0);
+      final p = _coinPosition(i);
       appendCoin(result, p, time * 1.7 + i * 0.35);
     }
-    appendStar(
-      result,
-      goal + V3(0, 0.22 * math.sin(time * 1.8), 0),
-      time * 0.7,
-    );
+    if (goalVisible) appendStar(result, _goalPosition, time * 0.7);
     appendExplorer(
       result,
       player: player,
@@ -316,20 +339,6 @@ class World {
       step: _step,
       speed: _speed,
       grounded: grounded,
-    );
-    // Castle flag is the only animated landscape mesh.
-    final wave = math.sin(time * 3.2) * 0.17;
-    result.add(
-      Face3(
-        [
-          const V3(-3.3, 5.1, -4.65),
-          const V3(-3.3, 5.8, -4.65),
-          V3(-2.2, 5.55, -4.65 + wave),
-          V3(-2.2, 5.05, -4.65 + wave),
-        ],
-        doubleSided: true,
-        tag: 'flag',
-      ),
     );
     _cachedMeshState = state;
     _cachedCoinState = [for (final coin in coins) (coin, coin.collected)];

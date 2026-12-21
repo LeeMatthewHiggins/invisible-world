@@ -1,156 +1,259 @@
 import 'dart:math' as math;
 import 'geometry.dart';
 import 'paper_membership.dart';
+import 'visibility/topology.dart' show edgeKey, vertexKey;
 
-/// Input preparation, not a visibility test. Appel's material lines must not
-/// pierce a bounded face in their open interior. Decorative compound models
-/// are partitioned at those geometric intersections before the paper solver
-/// sees them. Every resulting interval is solved by contour propagation.
-class MaterialGeometry {
-  final List<Face3> faces;
-  late final List<_FaceBounds> _bounds;
-  late final _BoundsNode? _index;
-  MaterialGeometry(this.faces) {
-    for (var i = 0; i < faces.length; i++) {
-      validatePlanarFace(faces[i], index: i);
-    }
-    _bounds = [
-      for (final face in faces) _cachedBounds[face] ??= _FaceBounds(face),
-    ];
-    _index = _bounds.length <= 8
-        ? null
-        : _BoundsNode.build([
-            for (var i = 0; i < _bounds.length; i++) i,
-          ], _bounds);
-  }
+/// A line to audit against the paper's no-surface-piercing precondition.
+class MaterialLine {
+  final V3 a, b;
+  const MaterialLine(this.a, this.b);
+}
 
-  List<double> cuts(V3 a, V3 b) {
-    final result = <double>[0, 1];
-    final lo = V3(math.min(a.x, b.x), math.min(a.y, b.y), math.min(a.z, b.z));
-    final hi = V3(math.max(a.x, b.x), math.max(a.y, b.y), math.max(a.z, b.z));
-    final candidates = _cutCandidates(lo, hi);
-    for (final i in candidates) {
-      final bound = _bounds[i];
-      if (!bound.overlaps(lo, hi)) continue;
-      final t = _piercingParameter(bound, a, b);
-      if (t != null) result.add(t);
-    }
-    result.sort();
-    final unique = <double>[];
-    for (final t in result) {
-      if (unique.isEmpty || t != unique.last) unique.add(t);
-    }
-    return unique;
-  }
+enum MaterialIssueKind {
+  invalidFace,
+  degenerateEdge,
+  openEdge,
+  nonManifoldEdge,
+  inconsistentWinding,
+  inwardComponent,
+  facePiercing,
+}
 
-  List<int> _cutCandidates(V3 lo, V3 hi) {
-    final candidates = <int>[];
-    if (_index case final index?) {
-      index.collect(lo, hi, candidates);
-      // Spatial traversal is only a conservative broad phase. Restore the
-      // original face order before the unchanged exact cut calculation.
-      candidates.sort();
-    } else {
-      for (var i = 0; i < _bounds.length; i++) {
-        candidates.add(i);
-      }
-    }
-    return candidates;
-  }
+class MaterialGeometryIssue {
+  final MaterialIssueKind kind;
+  final String message;
+  final int? faceIndex;
+  const MaterialGeometryIssue(this.kind, this.message, {this.faceIndex});
+  @override
+  String toString() => message;
+}
 
-  static double? _piercingParameter(_FaceBounds bound, V3 a, V3 b) {
-    final face = bound.face, n = bound.normal, o = face.vertices.first;
-    final da = n.dot(a - o), db = n.dot(b - o);
-    // Coplanar lines and contacts at endpoints do not pierce a face.
-    if (da.abs() <= bound.roundoff ||
-        db.abs() <= bound.roundoff ||
-        da.sign == db.sign) {
-      return null;
+/// A rejected crossing of a bounded face by an edge's open interior.
+class MaterialPiercing {
+  final MaterialLine line;
+  final int faceIndex;
+  final double parameter;
+  const MaterialPiercing(this.line, this.faceIndex, this.parameter);
+  V3 get point => line.a + (line.b - line.a) * parameter;
+}
+
+class MaterialGeometryAudit {
+  final List<MaterialGeometryIssue> issues;
+  final List<MaterialPiercing> piercings;
+  MaterialGeometryAudit._(
+    List<MaterialGeometryIssue> issues,
+    List<MaterialPiercing> piercings,
+  ) : issues = List.unmodifiable(issues),
+      piercings = List.unmodifiable(piercings);
+
+  bool get isValid => issues.isEmpty;
+
+  void throwIfInvalid() {
+    if (!isValid) {
+      throw ArgumentError('Invalid material geometry: ${issues.join('; ')}');
     }
-    final t = da / (da - db);
-    if (t <= 0 || t >= 1) return null;
-    final hit = a + (b - a) * t;
-    return locateInFace(hit, face) != BoundaryLocation.outside ? t : null;
   }
 }
 
-/// A balanced broad-phase tree over the existing roundoff-expanded boxes.
-/// Node limits are extrema of the exact doubles used by _FaceBounds.overlaps;
-/// no new geometric tolerance or rounding rule enters the cut calculation.
-class _BoundsNode {
-  final V3 lo, hi;
-  final List<int>? indices;
-  final _BoundsNode? left, right;
-  const _BoundsNode(this.lo, this.hi, this.indices, this.left, this.right);
+/// Read-only authoring/test audit; deliberately not run for every rendered frame.
+///
+/// Checks planar faces, exactly shared closed edges with opposite winding,
+/// outward signed volume for each connected shell, and bounded-face piercings
+/// of boundary edges and optional [lines]. It reports invalid input; it never
+/// splits, repairs, or reseeds it. Each shell must describe an outward solid.
+///
+/// This is a floating-point diagnostic, not a proof of arbitrary solid validity:
+/// coplanar face overlaps, self-intersecting loops, nested cavity shells, and
+/// numerically unresolved near-contacts require separate authoring checks.
+MaterialGeometryAudit auditMaterialGeometry(
+  List<Face3> faces, {
+  Iterable<MaterialLine> lines = const [],
+}) {
+  final audit = _MaterialAudit(faces);
+  audit.validateFaces();
+  if (audit.issues.isEmpty) {
+    audit.checkEdges();
+    audit.checkShells();
+    audit.checkPiercings(lines);
+  }
+  return MaterialGeometryAudit._(audit.issues, audit.piercings);
+}
 
-  factory _BoundsNode.build(List<int> indices, List<_FaceBounds> bounds) {
-    var minX = double.infinity, minY = double.infinity, minZ = double.infinity;
-    var maxX = double.negativeInfinity,
-        maxY = double.negativeInfinity,
-        maxZ = double.negativeInfinity;
-    for (final i in indices) {
-      final b = bounds[i], r = b.roundoff;
-      minX = math.min(minX, b.lo.x - r);
-      minY = math.min(minY, b.lo.y - r);
-      minZ = math.min(minZ, b.lo.z - r);
-      maxX = math.max(maxX, b.hi.x + r);
-      maxY = math.max(maxY, b.hi.y + r);
-      maxZ = math.max(maxZ, b.hi.z + r);
+class _AuditEdge {
+  final MaterialLine line;
+  final List<int> faces = [];
+  final List<bool> forward = [];
+  _AuditEdge(this.line);
+}
+
+class _MaterialAudit {
+  final List<Face3> faces;
+  final issues = <MaterialGeometryIssue>[];
+  final piercings = <MaterialPiercing>[];
+  final edges = <String, _AuditEdge>{};
+  late final neighbors = List.generate(faces.length, (_) => <int>{});
+  _MaterialAudit(this.faces);
+
+  void validateFaces() {
+    for (var i = 0; i < faces.length; i++) {
+      try {
+        validatePlanarFace(faces[i], index: i);
+      } on ArgumentError catch (error) {
+        issues.add(
+          MaterialGeometryIssue(
+            MaterialIssueKind.invalidFace,
+            '$error',
+            faceIndex: i,
+          ),
+        );
+      }
     }
-    final lo = V3(minX, minY, minZ), hi = V3(maxX, maxY, maxZ);
-    if (indices.length <= 8) {
-      return _BoundsNode(lo, hi, indices, null, null);
-    }
-    final width = maxX - minX, height = maxY - minY, depth = maxZ - minZ;
-    final axis = width >= height && width >= depth
-        ? 0
-        : height >= depth
-        ? 1
-        : 2;
-    double center(_FaceBounds b) => switch (axis) {
-      // Halving before addition prevents finite endpoint sums overflowing.
-      // These centers only choose a balanced partition; they never reject.
-      0 => b.lo.x * .5 + b.hi.x * .5,
-      1 => b.lo.y * .5 + b.hi.y * .5,
-      _ => b.lo.z * .5 + b.hi.z * .5,
-    };
-    indices.sort((a, b) {
-      final comparison = center(bounds[a]).compareTo(center(bounds[b]));
-      return comparison != 0 ? comparison : a.compareTo(b);
-    });
-    final middle = indices.length ~/ 2;
-    return _BoundsNode(
-      lo,
-      hi,
-      null,
-      _BoundsNode.build(indices.sublist(0, middle), bounds),
-      _BoundsNode.build(indices.sublist(middle), bounds),
-    );
   }
 
-  void collect(V3 a, V3 b, List<int> result) {
-    if (!(a.x <= hi.x &&
-        b.x >= lo.x &&
-        a.y <= hi.y &&
-        b.y >= lo.y &&
-        a.z <= hi.z &&
-        b.z >= lo.z)) {
+  void checkEdges() {
+    for (var fi = 0; fi < faces.length; fi++) {
+      for (final loop in faces[fi].boundaries) {
+        for (var i = 0; i < loop.length; i++) {
+          _addEdge(loop[i], loop[(i + 1) % loop.length], fi);
+        }
+      }
+    }
+    for (final edge in edges.values) {
+      _checkEdge(edge);
+    }
+  }
+
+  void _addEdge(V3 a, V3 b, int face) {
+    final ak = vertexKey(a), bk = vertexKey(b);
+    if (ak == bk) {
+      issues.add(
+        MaterialGeometryIssue(
+          MaterialIssueKind.degenerateEdge,
+          'Zero-length edge on face $face',
+          faceIndex: face,
+        ),
+      );
       return;
     }
-    if (indices case final leaf?) {
-      result.addAll(leaf);
-    } else {
-      left!.collect(a, b, result);
-      right!.collect(a, b, result);
+    final edge = edges.putIfAbsent(
+      edgeKey(a, b),
+      () => _AuditEdge(MaterialLine(a, b)),
+    );
+    edge.faces.add(face);
+    edge.forward.add(ak.compareTo(bk) < 0);
+  }
+
+  void _checkEdge(_AuditEdge edge) {
+    final incident = edge.faces;
+    if (incident.length != 2) {
+      issues.add(
+        MaterialGeometryIssue(
+          incident.length == 1
+              ? MaterialIssueKind.openEdge
+              : MaterialIssueKind.nonManifoldEdge,
+          'Edge ${edgeKey(edge.line.a, edge.line.b)} has ${incident.length} incident faces: $incident',
+          faceIndex: incident.first,
+        ),
+      );
+      return;
+    }
+    neighbors[incident[0]].add(incident[1]);
+    neighbors[incident[1]].add(incident[0]);
+    if (edge.forward[0] == edge.forward[1]) {
+      issues.add(
+        MaterialGeometryIssue(
+          MaterialIssueKind.inconsistentWinding,
+          'Faces $incident traverse their shared edge in the same direction',
+          faceIndex: incident.first,
+        ),
+      );
     }
   }
+
+  void checkShells() {
+    // Signed volume is meaningful only after closed oriented adjacency passes.
+    if (issues.isNotEmpty) return;
+    final visited = <int>{};
+    for (var i = 0; i < faces.length; i++) {
+      if (visited.contains(i)) continue;
+      final shell = _shell(i, visited);
+      final origin = faces[i].vertices.first;
+      var sixVolume = 0.0;
+      for (final fi in shell) {
+        sixVolume += _faceVolume(faces[fi], origin);
+      }
+      if (!sixVolume.isFinite || sixVolume <= 0) {
+        issues.add(
+          MaterialGeometryIssue(
+            MaterialIssueKind.inwardComponent,
+            'Shell starting at face $i has nonpositive or nonfinite signed volume: $sixVolume/6',
+            faceIndex: i,
+          ),
+        );
+      }
+    }
+  }
+
+  List<int> _shell(int first, Set<int> visited) {
+    final queue = <int>[first];
+    visited.add(first);
+    for (var i = 0; i < queue.length; i++) {
+      for (final neighbor in neighbors[queue[i]]) {
+        if (visited.add(neighbor)) queue.add(neighbor);
+      }
+    }
+    return queue;
+  }
+
+  void checkPiercings(Iterable<MaterialLine> extraLines) {
+    for (final line in [
+      ...edges.values.map((edge) => edge.line),
+      ...extraLines,
+    ]) {
+      for (var i = 0; i < faces.length; i++) {
+        final t = _piercingParameter(line, faces[i]);
+        if (t == null) continue;
+        piercings.add(MaterialPiercing(line, i, t));
+        issues.add(
+          MaterialGeometryIssue(
+            MaterialIssueKind.facePiercing,
+            'Line ${edgeKey(line.a, line.b)} pierces face $i at parameter $t',
+            faceIndex: i,
+          ),
+        );
+      }
+    }
+  }
+}
+
+double _faceVolume(Face3 face, V3 origin) {
+  var sum = 0.0;
+  for (final loop in face.boundaries) {
+    final a = loop.first - origin;
+    for (var i = 1; i + 1 < loop.length; i++) {
+      sum += a.dot((loop[i] - origin).cross(loop[i + 1] - origin));
+    }
+  }
+  return sum;
+}
+
+double? _piercingParameter(MaterialLine line, Face3 face) {
+  final a = line.a, b = line.b, n = face.normal, o = face.vertices.first;
+  final da = n.dot(a - o), db = n.dot(b - o);
+  final roundoff = faceRoundoff(face);
+  if (da.abs() <= roundoff || db.abs() <= roundoff || da.sign == db.sign) {
+    return null;
+  }
+  final t = da / (da - db);
+  if (t <= 0 || t >= 1) return null;
+  final hit = a + (b - a) * t;
+  return locateInFace(hit, face) != BoundaryLocation.outside ? t : null;
 }
 
 // Face3 owns immutable copies of its boundaries, so these weak caches remain
 // valid for its lifetime without retaining removed/animated scene geometry.
 final _validatedFaces = Expando<bool>('validated planar face');
 final _faceRoundoffs = Expando<double>('face coordinate roundoff');
-final _cachedBounds = Expando<_FaceBounds>('material face bounds');
 
 /// Reject warped input instead of silently assigning it an arbitrary plane.
 /// Tolerance is a roundoff allowance relative to the coordinates, not a
@@ -202,30 +305,4 @@ double faceRoundoff(Face3 face) {
     }
   }
   return _faceRoundoffs[face] = scale * 128 * 2.220446049250313e-16;
-}
-
-class _FaceBounds {
-  final Face3 face;
-  final V3 normal, lo, hi;
-  final double roundoff;
-  _FaceBounds(this.face)
-    : normal = face.normal,
-      roundoff = faceRoundoff(face),
-      lo = V3(
-        face.vertices.map((v) => v.x).reduce(math.min),
-        face.vertices.map((v) => v.y).reduce(math.min),
-        face.vertices.map((v) => v.z).reduce(math.min),
-      ),
-      hi = V3(
-        face.vertices.map((v) => v.x).reduce(math.max),
-        face.vertices.map((v) => v.y).reduce(math.max),
-        face.vertices.map((v) => v.z).reduce(math.max),
-      );
-  bool overlaps(V3 a, V3 b) =>
-      a.x <= hi.x + roundoff &&
-      b.x >= lo.x - roundoff &&
-      a.y <= hi.y + roundoff &&
-      b.y >= lo.y - roundoff &&
-      a.z <= hi.z + roundoff &&
-      b.z >= lo.z - roundoff;
 }

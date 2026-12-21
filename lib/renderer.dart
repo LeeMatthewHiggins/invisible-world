@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui';
 import 'geometry.dart';
-import 'material_geometry.dart';
 import 'visibility/quantitative_visibility.dart';
 import 'visibility/topology.dart';
 
@@ -31,17 +30,7 @@ class CanvasRenderer {
     // Reuse it instead of formatting/rebuilding the same topology twice more.
     final adjacency = visibility?.materialEdges ?? _wireframeEdges(faces);
     final edges = _projectEdges(adjacency, projection, mode);
-    final material = mode == RenderMode.wireframe
-        ? null
-        : MaterialGeometry(faces);
-    final counts = _drawEdges(
-      canvas,
-      projection,
-      edges,
-      mode,
-      visibility,
-      material,
-    );
+    final counts = _drawEdges(canvas, projection, edges, mode, visibility);
     canvas.restore();
     return RenderStats(
       faces: projectedFaces,
@@ -151,7 +140,6 @@ class CanvasRenderer {
     List<_Edge> edges,
     RenderMode mode,
     QuantitativeVisibility? visibility,
-    MaterialGeometry? material,
   ) {
     var visible = 0;
     var hidden = 0;
@@ -166,7 +154,7 @@ class CanvasRenderer {
         canvas.drawLine(edge.start, edge.end, paint);
         continue;
       }
-      final spans = traceMaterialEdge(visibility!, material!, edge.a, edge.b);
+      final spans = visibility!.trace(edge.a, edge.b).spans;
       for (final span in spans) {
         final a = projection.project(
           projection.view(edge.a + (edge.b - edge.a) * span.start),

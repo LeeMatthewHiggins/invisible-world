@@ -18,7 +18,8 @@ void main() {
   test('ray candidates include every independently classified world hit', () {
     final faces = World().faces, index = FaceMembershipIndex(faces);
     final targets = <V3>[];
-    for (var i = 0; i < faces.length; i += 7) {
+    // Sample densely enough to retain hit coverage as the scene is simplified.
+    for (var i = 0; i < faces.length; i += 4) {
       final f = faces[i];
       targets.add(f.vertices.first);
       targets.add((f.vertices.first + f.vertices[1]) * .5);

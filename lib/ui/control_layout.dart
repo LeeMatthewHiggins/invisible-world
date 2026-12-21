@@ -15,7 +15,7 @@ const lessonTitles = [
 const lessonDescriptions = [
   'A wireframe includes hidden parts of an edge. Compare it with Visible Only to see which parts should be drawn.',
   'QI counts front-facing surface sheets between the eye and a point. Move the probe: QI = 0 means visible.',
-  'Contours separate front- and back-facing faces. Measure QI, then add 1 when entering behind a nearer contour; subtract 1 when leaving.',
+  'Crossing behind a contour changes QI by +1 or −1. Drag the probe: the responsible contour is gold; its hidden parts are dashed.',
 ];
 const renderLabels = {
   RenderMode.hiddenLine: 'VISIBLE ONLY',
@@ -166,10 +166,7 @@ class _ControlLayout {
     if (_paper) {
       model.selectPaperStep(PaperLesson.values[i]);
     } else {
-      model.scene = LabScene.values[i];
-      model.resetCamera();
-      model.autoOrbit = i == 3;
-      model.refresh();
+      model.selectLabScene(LabScene.values[i]);
     }
   }
 
@@ -207,7 +204,7 @@ class _ControlLayout {
     final l = lesson!;
     final names = _paper
         ? ['HIDDEN LINES', 'QI COUNT', 'CONTOURS']
-        : ['EMPTY', '1 SOLID', '2 SOLIDS', 'ORBIT'];
+        : ['EMPTY', '1 SOLID', '2 SOLIDS', 'ORBIT', 'L-SOLID'];
     final width = (l.width - 6 * (names.length - 1)) / names.length;
     for (var i = 0; i < names.length; i++) {
       _button(
@@ -228,6 +225,7 @@ class _ControlLayout {
             'One solid',
             'Two overlapping silhouettes',
             'Rotating cube',
+            'Concave L-solid',
           ];
     for (var i = 0; i < names.length; i++) {
       _button(
@@ -332,10 +330,12 @@ class LessonLayout {
         width = size.width - left - (compact ? 20 : 28);
     final heading = paper
         ? lessonTitles[model.paperStep.index]
+        : model.scene == LabScene.concaveSolid
+        ? 'One concave solid'
         : 'Explore visibility';
     final description = paper
         ? lessonDescriptions[model.paperStep.index]
-        : 'Move the white probe along edge A–B. Zero means visible.';
+        : 'Drag the probe to inspect each QI change. The responsible contour is gold; its hidden parts are dashed.';
     double height(
       String value,
       double font,

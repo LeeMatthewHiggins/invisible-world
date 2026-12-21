@@ -192,6 +192,14 @@ class DemoModel extends ChangeNotifier {
     refresh();
   }
 
+  void selectLabScene(LabScene value) {
+    scene = value;
+    probe = value == LabScene.concaveSolid ? .64 : .5;
+    resetCamera();
+    autoOrbit = value == LabScene.rotatingCube;
+    refresh();
+  }
+
   void _selectPaperScene() {
     scene = paperStep == PaperLesson.hiddenLines
         ? LabScene.singleSolid
@@ -206,6 +214,10 @@ class DemoModel extends ChangeNotifier {
     followCamera = false;
     yaw = tab == DemoTab.playground ? 0.42 : 0;
     pitch = tab == DemoTab.playground ? 0.62 : 0.12;
+    if (tab == DemoTab.lab && scene == LabScene.concaveSolid) {
+      yaw = -.68;
+      pitch = .3;
+    }
     zoom = tab == DemoTab.playground ? 29 : 14;
     autoOrbit = false;
   }
@@ -226,7 +238,7 @@ class DemoModel extends ChangeNotifier {
   void reset() {
     resetCamera();
     if (tab == DemoTab.playground) world.reset();
-    probe = .5;
+    probe = tab == DemoTab.lab && scene == LabScene.concaveSolid ? .64 : .5;
     paused = false;
     refresh();
   }

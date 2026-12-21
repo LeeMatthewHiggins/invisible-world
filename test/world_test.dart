@@ -12,20 +12,29 @@ void step(
   double x = 0,
   double z = 0,
   bool jump = false,
+  void Function()? observe,
 }) {
   for (var i = 0; i < frames; i++) {
     world.update(dt, x, z, jump: jump);
+    observe?.call();
   }
 }
 
 /// A position-feedback controller uses only the same direction/jump inputs as
 /// a player. It never writes to the player's position or collectible state.
-void walkTo(World world, double x, double z, {double tolerance = 0.12}) {
+void walkTo(
+  World world,
+  double x,
+  double z, {
+  double tolerance = 0.12,
+  void Function()? observe,
+}) {
   for (var i = 0; i < 1200; i++) {
     final dx = x - world.player.x, dz = z - world.player.z;
     final distance = math.sqrt(dx * dx + dz * dz);
     if (distance < tolerance) return;
     world.update(dt, dx / distance, dz / distance);
+    observe?.call();
   }
   fail(
     'Could not walk to ($x, $z), stopped at '
@@ -126,8 +135,10 @@ void main() {
       expect(world.collectedCoins, world.totalCoins);
       expect(world.collectedCoins, world.coinsRequired);
       expect(world.won, isFalse);
+      expect(world.faces.any((face) => face.tag == 'goal'), isTrue);
       walkTo(world, world.goal.x, world.goal.z);
       expect(world.won, isTrue);
+      expect(world.faces.any((face) => face.tag == 'goal'), isFalse);
       expect(world.player.y, 0);
     },
   );
@@ -183,7 +194,17 @@ void main() {
     step(world, 240, z: -1);
     expect(world.player.y, 0);
     expect(world.player.z, greaterThan(pipe.z + Pipe.bodyRadius));
-    expect(world.player.z, lessThan(pipe.z + Pipe.rimRadius + .35));
+    expect(world.player.z, lessThan(pipe.z + Pipe.rimRadius + .5));
+    expect(
+      pipe.blocks(
+        world.player.x,
+        world.player.z,
+        world.player.y,
+        World.playerRadius,
+        World.playerHeight,
+      ),
+      isFalse,
+    );
   });
 
   test('jumping lands on a pipe rim and its mouth remains physically open', () {
@@ -214,11 +235,13 @@ void main() {
     walkTo(world, -3.3, -1.5);
     step(world, 180, z: -1);
     expect(world.player.y, 0);
-    expect(world.player.z, greaterThan(-2.77));
-    expect(world.player.z, lessThan(-2.70));
+    final wall = world.platforms.first;
+    final contact = wall.z + wall.depth / 2 + World.playerRadius;
+    expect(world.player.z, greaterThanOrEqualTo(contact));
+    expect(world.player.z, lessThan(contact + .05));
   });
 
-  test('ground collision ends at the visible polygon chord', () {
+  test('ground supports the finite body until it clears the polygon chord', () {
     final world = World();
     final rim = world.faces
         .singleWhere((face) => face.tag == 'terrain')
@@ -232,7 +255,11 @@ void main() {
     step(world, 30);
     expect(world.grounded, isTrue);
     expect(world.player.y, 0);
-    world.player = middle + outward * .01;
+    world.player = middle + outward * (World.playerRadius - .01);
+    step(world, 30);
+    expect(world.grounded, isTrue);
+    expect(world.player.y, 0);
+    world.player = middle + outward * (World.playerRadius + .01);
     step(world, 30);
     expect(world.grounded, isFalse);
     expect(world.player.y, lessThan(-.5));
@@ -240,6 +267,7 @@ void main() {
 
   test('the courtyard star stays locked until enough coins are collected', () {
     final world = World();
+    expect(world.faces.any((face) => face.tag == 'goal'), isFalse);
     walkTo(world, world.goal.x, world.goal.z);
     expect(world.collectedCoins, lessThan(world.coinsRequired));
     expect(world.won, isFalse);

@@ -51,9 +51,15 @@ class Pipe {
   bool supportsRim(double px, double pz, [double margin = .12]) =>
       _contains(px, pz, rimRadius, margin) && !insideMouth(px, pz, -margin);
 
-  bool blocks(double px, double pz, double feet, [double margin = .25]) {
-    if (feet >= top - .05 || feet + 1.1 <= 0) return false;
-    final highestContact = math.min(top, feet + 1.1);
+  bool blocks(
+    double px,
+    double pz,
+    double feet, [
+    double margin = .40,
+    double height = 1.42,
+  ]) {
+    if (feet >= top || feet + height <= 0) return false;
+    final highestContact = math.min(top, feet + height);
     final flare = ((highestContact - (top - rimHeight)) / rimHeight).clamp(
       0.0,
       1.0,

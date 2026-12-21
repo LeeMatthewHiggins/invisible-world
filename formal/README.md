@@ -2,7 +2,7 @@
 
 This package verifies selected mathematical components of the Appel demo and
 checks finite traces produced by its Dart solver. It is **not a full formal
-verification of the renderer**. The production implementation is unchanged.
+verification of the renderer**. Proof checking runs separately from the Flutter app.
 
 ## Proven mathematics
 
@@ -34,7 +34,7 @@ seed, events and spans with the proved sweep. It also checks strict cut order
 and instantiates the partition theorem for the actual emitted spans.
 
 Fixtures include independently predicted single and stacked sheets, empty scenes,
-reversed traversal, corners, endpoint transfers, and sampled material intervals
+reversed traversal, corners, endpoint transfers, and sampled complete material edges
 from the playground above and below. All four combinations of contour and face
 bounds are exercised, with coverage assertions ensuring the contour index is
 active and that signed events, corner corrections and endpoint transfers occur.
@@ -98,7 +98,7 @@ A complete verification would also need to establish:
 - Correctness of merging events within `1e-12`; the exact-rational proofs do not
   justify treating distinct nearby crossings as identical.
 - Correct initial counts, complete incident-face sets, corner corrections,
-  endpoint-cache eligibility and material-edge remapping.
+  endpoint-cache eligibility.
 - The full polygon parity/occlusion argument, near-plane clipping, projection,
   Canvas commands, and browser rasterization.
 

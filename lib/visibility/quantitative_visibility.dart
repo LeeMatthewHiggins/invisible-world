@@ -16,7 +16,18 @@ class QiSpan {
 class QiCrossing {
   final double t;
   final int change;
-  const QiCrossing(this.t, this.change);
+
+  /// Actual contributing contours, populated only by an inspected trace.
+  final List<QiContour> contours;
+  const QiCrossing(this.t, this.change, {this.contours = const []});
+}
+
+/// A contour from this camera solve, exposed for the educational inspector.
+class QiContour {
+  final int index;
+  final V3 a, b;
+  final Face3 face;
+  const QiContour(this.index, this.a, this.b, this.face);
 }
 
 class QiTrace {
@@ -43,8 +54,10 @@ class QiTrace {
 /// interval, then propagate depth-tested contour crossings using Figure 5's
 /// preceding point, projection and vorticity. Endpoint transfer uses symbolic
 /// incident-face limits: Figure 6's cases, generalized to multi-face vertices.
-/// MaterialGeometry prepares piercing compound-art edges before this solver.
-/// Geometry preparation and vertex handling extend the original method.
+/// Inputs must satisfy the material-line contract: no edge may pierce a bounded
+/// face in its open interior. Invalid models are not split or repaired here.
+/// The test/debug audit in material_geometry.dart checks this precondition.
+/// Symbolic vertex handling extends the paper's simple corner cases.
 /// Intersection arithmetic uses doubles; membership signs have exact fallback.
 class QuantitativeVisibility {
   final List<Face3> faces;
@@ -158,7 +171,9 @@ class QuantitativeVisibility {
       final e = front.first;
       final normal = (e.a - eye).cross(e.b - eye);
       if (normal.length < VisibilityTolerance.contourArea) continue;
-      _contours.add(_Contour(e.a, e.b, normal.normalized, e.face, eye));
+      _contours.add(
+        _Contour(_contours.length, e.a, e.b, normal.normalized, e.face, eye),
+      );
       _singularVertices.add(vertexKey(e.a));
       _singularVertices.add(vertexKey(e.b));
     }
@@ -359,7 +374,7 @@ class QuantitativeVisibility {
     return _pointCount(point, includeBoundary: true)!;
   }
 
-  _RawCrossings _detectCrossings(V3 a, V3 b) {
+  _RawCrossings _detectCrossings(V3 a, V3 b, bool inspectContours) {
     final direction = b - a;
     final directionLength = direction.length;
     final aFromEye = a - eye, bFromEye = b - eye;
@@ -379,6 +394,9 @@ class QuantitativeVisibility {
         QiCrossing(
           t,
           _crossingChange(a, direction, directionLength, t, contour),
+          contours: inspectContours
+              ? [QiContour(contour.index, contour.a, contour.b, contour.face)]
+              : const [],
         ),
       );
       rawContours.add((t: t, contour: contour, u: u));
@@ -444,7 +462,7 @@ class QuantitativeVisibility {
     return u;
   }
 
-  List<QiCrossing> _groupCrossings(_RawCrossings raw) {
+  List<QiCrossing> _groupCrossings(_RawCrossings raw, bool inspectContours) {
     final rawEvents = raw.events, cornerTimes = raw.cornerTimes;
     rawEvents.sort((a, b) => a.t.compareTo(b.t));
     final events = <QiCrossing>[];
@@ -452,7 +470,9 @@ class QuantitativeVisibility {
     while (i < rawEvents.length) {
       final t = rawEvents[i].t;
       var change = 0;
+      final contours = inspectContours ? <QiContour>[] : null;
       do {
+        contours?.addAll(rawEvents[i].contours);
         change += rawEvents[i].change;
         i++;
       } while (i < rawEvents.length &&
@@ -463,7 +483,14 @@ class QuantitativeVisibility {
           cornerTimes.any(
             (v) => (v - t).abs() < VisibilityTolerance.eventParameterMerge,
           )) {
-        events.add(QiCrossing(t, change));
+        contours?.sort((a, b) => a.index.compareTo(b.index));
+        events.add(
+          QiCrossing(
+            t,
+            change,
+            contours: contours == null ? const [] : List.unmodifiable(contours),
+          ),
+        );
       }
     }
     return events;
@@ -501,15 +528,15 @@ class QuantitativeVisibility {
       // sampled whole-scene visibility fallback.
       final before = _localCount(a + direction * beforeT, localFaces);
       final after = _localCount(a + direction * afterT, localFaces);
-      events[j] = QiCrossing(event.t, after - before);
+      events[j] = QiCrossing(event.t, after - before, contours: event.contours);
       cornerCorrections++;
     }
     return cornerCorrections;
   }
 
-  _CrossingEvents _crossingEvents(V3 a, V3 b) {
-    final raw = _detectCrossings(a, b);
-    final events = _groupCrossings(raw);
+  _CrossingEvents _crossingEvents(V3 a, V3 b, bool inspectContours) {
+    final raw = _detectCrossings(a, b, inspectContours);
+    final events = _groupCrossings(raw, inspectContours);
     final cornerCorrections = _correctCorners(a, b, raw, events);
     // A tangent has zero QI change but still forbids seeding exactly at its
     // singular point. Keep its geometric partition when selecting the seed.
@@ -518,9 +545,14 @@ class QuantitativeVisibility {
     return _CrossingEvents(events, cornerCorrections, firstGeometricEvent);
   }
 
-  QiTrace trace(V3 a, V3 b, {bool reuseEndpoint = true}) {
+  QiTrace trace(
+    V3 a,
+    V3 b, {
+    bool reuseEndpoint = true,
+    bool inspectContours = false,
+  }) {
     final direction = b - a;
-    final crossings = _crossingEvents(a, b);
+    final crossings = _crossingEvents(a, b, inspectContours);
     final events = crossings.events;
     final firstGeometricEvent = crossings.firstGeometricEvent;
     // Choose a point strictly within the first constant-QI interval. The seed
@@ -620,51 +652,15 @@ class QuantitativeVisibility {
 List<QiSpan> quantitativeInvisibility(V3 a, V3 b, List<Face3> faces, V3 eye) =>
     QuantitativeVisibility(faces, eye).trace(a, b).spans;
 
-/// Partition compound art into the material lines required by the paper,
-/// then use the same contour solver on every interval. A split is an input
-/// geometry event, not an occlusion answer. New contacts require a fresh seed;
-/// ordinary connected material endpoints retain the Figure 6 transfer.
-List<QiSpan> traceMaterialEdge(
-  QuantitativeVisibility engine,
-  MaterialGeometry geometry,
-  V3 a,
-  V3 b,
-) {
-  final cuts = geometry.cuts(a, b);
-  if (cuts.length == 2) return engine.trace(a, b).spans;
-  final spans = <QiSpan>[];
-  for (var i = 0; i + 1 < cuts.length; i++) {
-    final low = cuts[i], high = cuts[i + 1];
-    final trace = engine.trace(
-      a + (b - a) * low,
-      a + (b - a) * high,
-      reuseEndpoint: false,
-    );
-    for (final span in trace.spans) {
-      // Reuse shared cut endpoints exactly. Recomputing low + (high - low)
-      // can round one ulp away from high and leave a numerical gap between
-      // adjoining atoms even though they share the same geometric endpoint.
-      final start = span.start == 0 ? low : low + (high - low) * span.start;
-      final end = span.end == 1 ? high : low + (high - low) * span.end;
-      if (spans.isNotEmpty && spans.last.count == span.count) {
-        final last = spans.removeLast();
-        spans.add(QiSpan(last.start, end, span.count));
-      } else {
-        spans.add(QiSpan(start, end, span.count));
-      }
-    }
-  }
-  return spans;
-}
-
 class _Contour {
+  final int index;
   final V3 a, b, plane;
   final Face3 face;
   final V3 direction, fromEye;
   // The BVH groups unoriented planes. Exact crossing tests retain [plane].
   late final V3 boundsPlane = _canonicalPlane(plane);
   late final V3 fromEyeCrossDirection = fromEye.cross(direction);
-  _Contour(this.a, this.b, this.plane, this.face, V3 eye)
+  _Contour(this.index, this.a, this.b, this.plane, this.face, V3 eye)
     : direction = b - a,
       fromEye = a - eye;
 }

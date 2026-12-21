@@ -1,125 +1,142 @@
-import 'dart:math' as math;
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/geometry.dart';
+import 'package:invisible_world/lab.dart' show boxFaces;
 import 'package:invisible_world/material_geometry.dart';
-import 'package:invisible_world/world.dart';
 
-import 'geometry_contract_test.dart' as audit;
-
-Face3 squareX(double x) =>
-    Face3([V3(x, -1, -1), V3(x, 1, -1), V3(x, 1, 1), V3(x, -1, 1)]);
+Face3 _square() =>
+    Face3(const [V3(-1, -1, 0), V3(1, -1, 0), V3(1, 1, 0), V3(-1, 1, 0)]);
+List<Face3> _box() => boxFaces(const V3(0, 0, 0), const V3(2, 2, 2));
+Face3 _reversed(Face3 face) => Face3(face.vertices.reversed.toList());
 
 void main() {
+  test('a line through the z=0 square is rejected, never partitioned', () {
+    final square = _square();
+    const line = MaterialLine(V3(0, 0, -1), V3(0, 0, 1));
+    final audit = auditMaterialGeometry([square], lines: [line]);
+    expect(audit.isValid, isFalse);
+    expect(audit.piercings, hasLength(1));
+    final crossing = audit.piercings.single;
+    expect(crossing.faceIndex, 0);
+    expect(crossing.parameter, .5);
+    expect(crossing.point.z, 0);
+    expect(identical(crossing.line, line), isTrue);
+    expect(audit.throwIfInvalid, throwsArgumentError);
+    expect(square.vertices, hasLength(4));
+    expect(line.a.z, -1);
+    expect(line.b.z, 1);
+  });
+
   test(
-    'bounded face intersections partition a line; missing the face does not',
+    'closed outward solids and separated assemblies satisfy the contract',
     () {
-      final geometry = MaterialGeometry([squareX(0)]);
-      expect(geometry.cuts(const V3(-2, 0, 0), const V3(2, 0, 0)), [0, .5, 1]);
-      expect(geometry.cuts(const V3(-2, 2, 0), const V3(2, 2, 0)), [0, 1]);
-      expect(geometry.cuts(const V3(0, 0, 0), const V3(2, 0, 0)), [0, 1]);
+      final faces = [
+        ..._box(),
+        ...boxFaces(const V3(4, 0, 0), const V3(1, 1, 1)),
+      ];
+      final audit = auditMaterialGeometry(faces);
+      expect(audit.issues, isEmpty);
+      expect(audit.piercings, isEmpty);
+      expect(audit.throwIfInvalid, returnsNormally);
+      expect(auditMaterialGeometry([]).isValid, isTrue);
     },
   );
 
-  test('distinct physical crossings on a long edge are not coalesced', () {
-    final cuts = MaterialGeometry([
-      squareX(0),
-      squareX(1e-7),
-    ]).cuts(const V3(-1e6, 0, 0), const V3(1e6, 0, 0));
-    expect(cuts, hasLength(4));
-    expect(cuts[2], greaterThan(cuts[1]));
-    final physicalGap = (cuts[2] - cuts[1]) * 2e6;
-    expect(physicalGap, closeTo(1e-7, 1e-9));
-  });
-
-  test('face subdivision leaves the geometric cut set unchanged', () {
-    final f = squareX(.25), v = f.vertices;
-    final triangles = [
-      Face3([v[0], v[1], v[2]]),
-      Face3([v[0], v[2], v[3]]),
-    ];
-    const a = V3(-2, 0, 0), b = V3(2, 0, 0);
+  test('open boundaries and inconsistent winding are explicitly reported', () {
+    final box = _box();
+    final open = auditMaterialGeometry(box.sublist(1));
     expect(
-      MaterialGeometry(triangles).cuts(a, b),
-      MaterialGeometry([f]).cuts(a, b),
+      open.issues.any((i) => i.kind == MaterialIssueKind.openEdge),
+      isTrue,
+    );
+    final reversedFace = auditMaterialGeometry([
+      _reversed(box.first),
+      ...box.skip(1),
+    ]);
+    expect(
+      reversedFace.issues.any(
+        (i) => i.kind == MaterialIssueKind.inconsistentWinding,
+      ),
+      isTrue,
+    );
+    final reversedSolid = auditMaterialGeometry(box.map(_reversed).toList());
+    expect(
+      reversedSolid.issues.any(
+        (i) => i.kind == MaterialIssueKind.inwardComponent,
+      ),
+      isTrue,
     );
   });
 
-  test('reversing a line reverses its geometric partition', () {
-    final geometry = MaterialGeometry([squareX(-.6), squareX(.25)]);
-    const a = V3(-2, 0, 0), b = V3(2, 0, 0);
-    final forward = geometry.cuts(a, b), reverse = geometry.cuts(b, a);
-    expect(forward, hasLength(reverse.length));
-    for (var i = 0; i < forward.length; i++) {
-      expect(forward[i], closeTo(1 - reverse[reverse.length - 1 - i], 1e-15));
-    }
+  test('nonmanifold shared edges are not accepted as closed topology', () {
+    final faces = _box();
+    final audit = auditMaterialGeometry([...faces, faces.first]);
+    expect(
+      audit.issues.any((i) => i.kind == MaterialIssueKind.nonManifoldEdge),
+      isTrue,
+    );
   });
 
-  test('a hole is empty space, not a cut through an opaque face', () {
-    final f = Face3(
+  test(
+    'intersecting closed boxes fail instead of obtaining fresh interval seeds',
+    () {
+      final faces = [
+        ..._box(),
+        ...boxFaces(const V3(.7, .4, .2), const V3(2, 2, 2)),
+      ];
+      final audit = auditMaterialGeometry(faces);
+      expect(audit.piercings, isNotEmpty);
+      expect(
+        audit.issues.every((i) => i.kind == MaterialIssueKind.facePiercing),
+        isTrue,
+      );
+      expect(audit.throwIfInvalid, throwsArgumentError);
+    },
+  );
+
+  test(
+    'endpoint contacts, coplanar lines, and lines missing a face do not pierce',
+    () {
+      final audit = auditMaterialGeometry(
+        [_square()],
+        lines: const [
+          MaterialLine(V3(0, 0, 0), V3(0, 0, 2)),
+          MaterialLine(V3(-.5, 0, 0), V3(.5, 0, 0)),
+          MaterialLine(V3(2, 0, -1), V3(2, 0, 1)),
+        ],
+      );
+      expect(audit.piercings, isEmpty);
+      // The isolated sheet still has an open boundary: a line test cannot certify a solid.
+      expect(audit.isValid, isFalse);
+    },
+  );
+
+  test('a face hole does not falsely report a physical piercing', () {
+    final face = Face3(
       const [V3(-2, -2, 0), V3(2, -2, 0), V3(2, 2, 0), V3(-2, 2, 0)],
       holes: const [
         [V3(-1, -1, 0), V3(-1, 1, 0), V3(1, 1, 0), V3(1, -1, 0)],
       ],
     );
-    final geometry = MaterialGeometry([f]);
-    expect(geometry.cuts(const V3(0, 0, -1), const V3(0, 0, 1)), [0, 1]);
-    expect(geometry.cuts(const V3(1.5, 0, -1), const V3(1.5, 0, 1)), [
-      0,
-      .5,
-      1,
-    ]);
-  });
-
-  test('the original warped cliff quad is rejected before visibility', () {
-    const a = V3(10.8, 0, .25);
-    final angle = 2 * math.pi / 18, r = 1 + .028 * math.sin(3.7);
-    final b = V3(
-      math.cos(angle) * 10.8 * r,
-      0,
-      math.sin(angle) * 9.4 * r + .25,
+    final audit = auditMaterialGeometry(
+      [face],
+      lines: const [
+        MaterialLine(V3(0, 0, -1), V3(0, 0, 1)),
+        MaterialLine(V3(1.5, 0, -1), V3(1.5, 0, 1)),
+      ],
     );
-    final lowA = V3(a.x * .89, -2.4, a.z * .89),
-        lowB = V3(b.x * .89, -2.62, b.z * .89);
-    final warped = Face3([V3(a.x, -.24, a.z), V3(b.x, -.24, b.z), lowB, lowA]);
-    expect(audit.planeError(warped), greaterThan(.05));
-    expect(() => MaterialGeometry([warped]), throwsArgumentError);
+    expect(audit.piercings, hasLength(1));
+    expect(audit.piercings.single.point.x, 1.5);
   });
 
-  test('every prepared world edge atom has no open-interior face piercing', () {
-    final world = World();
-    for (final time in [0.0, 1.3]) {
-      world.time = time;
-      final faces = world.faces;
-      final geometry = MaterialGeometry(faces);
-      final edges = audit.topology(faces);
-      var insertedCuts = 0;
-      for (final incident in edges.values) {
-        final (a, b, _) = incident.first;
-        final cuts = geometry.cuts(a, b);
-        insertedCuts += cuts.length - 2;
-        expect(cuts.first, 0);
-        expect(cuts.last, 1);
-        for (var ci = 1; ci < cuts.length; ci++) {
-          expect(cuts[ci], greaterThan(cuts[ci - 1]));
-          final start = a + (b - a) * cuts[ci - 1],
-              end = a + (b - a) * cuts[ci];
-          for (var fi = 0; fi < faces.length; fi++) {
-            if (incident.any((e) => e.$3 == fi)) continue;
-            expect(
-              audit.properPiercing(start, end, faces[fi]),
-              isFalse,
-              reason:
-                  'time $time edge-face ${incident.first.$3} atom $ci still pierces face $fi',
-            );
-          }
-        }
-      }
-      expect(
-        insertedCuts,
-        greaterThan(200),
-        reason: 'exercise real compound-model intersections',
-      );
-    }
+  test('nonplanar input is reported before topology or intersection tests', () {
+    final warped = Face3(const [
+      V3(-1, -1, 0),
+      V3(1, -1, 0),
+      V3(1, 1, .2),
+      V3(-1, 1, 0),
+    ]);
+    final audit = auditMaterialGeometry([warped]);
+    expect(audit.issues.single.kind, MaterialIssueKind.invalidFace);
+    expect(audit.throwIfInvalid, throwsArgumentError);
   });
 }

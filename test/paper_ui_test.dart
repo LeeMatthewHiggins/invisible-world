@@ -126,6 +126,56 @@ void main() {
     const ui.Size(951, 610),
     const ui.Size(1440, 900),
   ]) {
+    test('concave lab and its probe remain usable at '
+        '${size.width.toInt()}x${size.height.toInt()}', () {
+      final model = DemoModel();
+      addTearDown(model.dispose);
+      model.selectTab(DemoTab.lab);
+      paintPaper(model, size);
+      final label = size.width < 800 ? 'L-SOLID' : 'Concave L-solid';
+      tapPaperControl(model, label, size);
+
+      expect(model.scene, LabScene.concaveSolid);
+      expect(model.mode, RenderMode.qi);
+      expect(model.yaw, -.68);
+      expect(model.pitch, .3);
+      expect(model.probe, .64);
+      expect(model.autoOrbit, isFalse);
+      expect(
+        model.hits.singleWhere((hit) => hit.label == label).selected,
+        isTrue,
+      );
+      final viewport = ui.Offset.zero & size;
+      for (var i = 0; i < model.hits.length; i++) {
+        final control = model.hits[i];
+        expect(
+          viewport.intersect(control.rect),
+          control.rect,
+          reason: '${control.label} outside viewport',
+        );
+        for (final other in model.hits.skip(i + 1)) {
+          expect(
+            control.rect.overlaps(other.rect),
+            isFalse,
+            reason: '${control.label} overlaps ${other.label}',
+          );
+        }
+      }
+      expect(viewport.intersect(model.probeRect), model.probeRect);
+      final point = ui.Offset(
+        model.probeRect.left + model.probeRect.width * .4,
+        model.probeRect.center.dy,
+      );
+      model.down(point, 3);
+      model.up(point, 3);
+      expect(model.probe, closeTo(.4, 1e-12));
+      tapPaperControl(model, 'RESET', size);
+      expect(model.scene, LabScene.concaveSolid);
+      expect(model.probe, .64);
+      expect(model.yaw, -.68);
+      expect(model.pitch, .3);
+    });
+
     test('lab and paper line modes remain selectable at '
         '${size.width.toInt()}x${size.height.toInt()}', () {
       final model = DemoModel();

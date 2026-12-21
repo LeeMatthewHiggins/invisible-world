@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/geometry.dart';
+import 'package:invisible_world/material_geometry.dart';
 import 'package:invisible_world/world.dart';
 
 String pointKey(V3 p) =>
@@ -168,28 +169,31 @@ Map<String, Object> auditGeometry(
 }
 
 void main() {
-  test('every rendered polygon satisfies the planar convex face contract', () {
-    final world = World();
-    for (final t in [0.0, 0.013, 0.25, 1.3, 5.7]) {
-      world.time = t;
-      world.facing = t * 0.7;
-      final faces = world.faces;
-      for (var i = 0; i < faces.length; i++) {
-        final f = faces[i];
-        expect(
-          f.normal.length,
-          closeTo(1, 1e-9),
-          reason: 'degenerate face $i at time $t',
-        );
-        expect(
-          planeError(f),
-          lessThan(1e-8),
-          reason: 'nonplanar face $i at time $t',
-        );
-        expect(convex(f), isTrue, reason: 'nonconvex face $i at time $t');
+  test(
+    'rendered faces stay planar and the scene satisfies material assumptions',
+    () {
+      final world = World();
+      for (final t in [0.0, 0.013, 0.25, 1.3, 5.7]) {
+        world.time = t;
+        world.facing = t * 0.7;
+        final faces = world.faces;
+        expect(auditMaterialGeometry(faces).issues, isEmpty, reason: 'time $t');
+        for (var i = 0; i < faces.length; i++) {
+          final f = faces[i];
+          expect(
+            f.normal.length,
+            closeTo(1, 1e-9),
+            reason: 'degenerate face $i at time $t',
+          );
+          expect(
+            planeError(f),
+            lessThan(1e-8),
+            reason: 'nonplanar face $i at time $t',
+          );
+        }
       }
-    }
-  });
+    },
+  );
 
   test('island is one closed consistently wound genus-zero surface', () {
     final faces = World().faces

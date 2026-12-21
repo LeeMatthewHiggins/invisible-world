@@ -8,7 +8,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invisible_world/geometry.dart';
 import 'package:invisible_world/main.dart' show DemoModel, DemoPainter;
-import 'package:invisible_world/material_geometry.dart';
 import 'package:invisible_world/renderer.dart';
 import 'package:invisible_world/world.dart';
 
@@ -146,14 +145,9 @@ void _benchmarkWholeDemo(bool underside, RenderMode mode, String name) {
 }
 
 void _benchmarkVisibilityPipeline(bool underside) {
-  // Public preparation/solver APIs, all front material edges, no viewport
-  // culling. traceMaterialEdge includes partitioning; cuts are also timed
-  // separately to distinguish preparation overhead from QI propagation.
+  // Trace complete material edges without viewport culling or preprocessing.
   final world = World();
-  final prepTimes = <int>[],
-      setupTimes = <int>[],
-      cutTimes = <int>[],
-      traceTimes = <int>[];
+  final setupTimes = <int>[], traceTimes = <int>[];
   var spanCount = 0, edgeCount = 0;
   for (var i = -_warmup; i < _samples; i++) {
     world.update(1 / 60, 0, 0);
@@ -161,35 +155,23 @@ void _benchmarkVisibilityPipeline(bool underside) {
     final faces = _oriented(world.faces, eye);
     final edges = _materialEdges(faces, eye);
     final timer = Stopwatch()..start();
-    final material = MaterialGeometry(faces);
-    final prepUs = timer.elapsedMicroseconds;
-    timer.reset();
     final visibility = QuantitativeVisibility(faces, eye);
     final setupUs = timer.elapsedMicroseconds;
     timer.reset();
-    for (final e in edges) {
-      material.cuts(e.$1, e.$2);
-    }
-    final cutUs = timer.elapsedMicroseconds;
-    timer.reset();
     spanCount = 0;
     for (final e in edges) {
-      spanCount += traceMaterialEdge(visibility, material, e.$1, e.$2).length;
+      spanCount += visibility.trace(e.$1, e.$2).spans.length;
     }
     final traceUs = timer.elapsedMicroseconds;
     edgeCount = edges.length;
     if (i >= 0) {
-      prepTimes.add(prepUs);
       setupTimes.add(setupUs);
-      cutTimes.add(cutUs);
       traceTimes.add(traceUs);
     }
   }
   final name = '${underside ? 'underside' : 'above'}/pipeline';
-  _report(name, 'material_prepare', prepTimes);
   _report(name, 'visibility_setup', setupTimes);
-  _report(name, 'all_edge_cuts', cutTimes);
-  _report(name, 'all_edge_trace_including_cuts', traceTimes, {
+  _report(name, 'all_edge_trace', traceTimes, {
     'edges': edgeCount,
     'spans': spanCount,
   });

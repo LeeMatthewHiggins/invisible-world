@@ -85,7 +85,7 @@ namespace InvisibleWorld.DartCases
 ''');
   int traces = 0, events = 0, positiveEvents = 0, negativeEvents = 0;
   int corners = 0, transfers = 0, positiveTransfers = 0, negativeTransfers = 0;
-  int partitionedEdges = 0, worldTraces = 0;
+  int worldTraces = 0;
   int indexedWorldEngines = 0;
 
   void add(String name, QiTrace trace, {bool world = false}) {
@@ -147,7 +147,6 @@ namespace InvisibleWorld.DartCases
     'endpointTransfers': transfers,
     'positiveEndpointCorrections': positiveTransfers,
     'negativeEndpointCorrections': negativeTransfers,
-    'partitionedEdges': partitionedEdges,
     'indexedWorldEngines': indexedWorldEngines,
   };
 }
@@ -426,11 +425,7 @@ List<Face3> _oriented(List<Face3> faces, V3 eye) => [
       face,
 ];
 
-List<_Segment> _worldSamples(
-  List<Face3> faces,
-  V3 eye,
-  MaterialGeometry material,
-) {
+List<_Segment> _worldSamples(List<Face3> faces, V3 eye) {
   final engine = QuantitativeVisibility(faces, eye);
   final edges = <_Segment>[
     for (final adjacent in engine.materialEdges)
@@ -440,18 +435,9 @@ List<_Segment> _worldSamples(
                   1e-7))
         (adjacent.first.a, adjacent.first.b),
   ];
-  expect(edges.length, greaterThan(8));
-  // Spread samples across the entire emitted world, then deliberately include
-  // two piercing edges so material partitioning cannot vanish from coverage.
-  final indices = {for (var i = 0; i < 8; i++) i * (edges.length - 1) ~/ 7};
-  var partitioned = 0;
-  for (var i = 0; i < edges.length && partitioned < 2; i++) {
-    if (material.cuts(edges[i].$1, edges[i].$2).length > 2) {
-      indices.add(i);
-      partitioned++;
-    }
-  }
-  return [for (final i in indices.toList()..sort()) edges[i]];
+  expect(edges.length, greaterThan(12));
+  // Whole, unmodified material edges distributed across the scene.
+  return [for (var i = 0; i < 12; i++) edges[i * (edges.length - 1) ~/ 11]];
 }
 
 void _exportWorldTraversal(
@@ -459,40 +445,29 @@ void _exportWorldTraversal(
   List<Face3> faces,
   V3 eye,
   List<_Segment> edges,
-  MaterialGeometry material,
   String name,
 ) {
   final engines = [
     for (final settings in _settings) _engine(faces, eye, settings),
   ];
   for (final engine in engines) {
-    // The production contour BVH is created above 24 contours. Every world
-    // solve must exceed that threshold, so enabled-index cases exercise it.
     expect(engine.contourCount, greaterThan(24), reason: name);
     if (engine.useContourBounds) export.indexedWorldEngines++;
   }
   for (var edgeIndex = 0; edgeIndex < edges.length; edgeIndex++) {
     final (a, b) = edges[edgeIndex];
-    final cuts = material.cuts(a, b);
-    final whole = cuts.length == 2;
-    if (!whole) export.partitionedEdges++;
-    for (var i = 0; i + 1 < cuts.length; i++) {
-      final start = whole ? a : a + (b - a) * cuts[i];
-      final end = whole ? b : a + (b - a) * cuts[i + 1];
-      Object? reference;
-      for (var setting = 0; setting < engines.length; setting++) {
-        final context =
-            '$name, edge=$edgeIndex, atom=$i, '
-            '${_settingName(_settings[setting])}';
-        final trace = engines[setting].trace(start, end, reuseEndpoint: whole);
-        final data = _traceData(trace);
-        if (reference == null) {
-          reference = data;
-        } else {
-          expect(data, reference, reason: 'index equivalence: $context');
-        }
-        export.add(context, trace, world: true);
+    Object? reference;
+    for (var setting = 0; setting < engines.length; setting++) {
+      final context =
+          '$name, edge=$edgeIndex, ${_settingName(_settings[setting])}';
+      final trace = engines[setting].trace(a, b);
+      final data = _traceData(trace);
+      if (reference == null) {
+        reference = data;
+      } else {
+        expect(data, reference, reason: 'index equivalence: $context');
       }
+      export.add(context, trace, world: true);
     }
   }
 }
@@ -500,13 +475,13 @@ void _exportWorldTraversal(
 void _exportWorldScenes(_Export export) {
   for (final time in [0.0, .75]) {
     final world = World()..time = time;
+    auditMaterialGeometry(world.faces).throwIfInvalid();
     for (final view in const [
       (name: 'above', eye: V3(10, 18, 24)),
       (name: 'underside', eye: V3(2, -9, 27)),
     ]) {
       final faces = _oriented(world.faces, view.eye);
-      final material = MaterialGeometry(faces);
-      final samples = _worldSamples(faces, view.eye, material);
+      final samples = _worldSamples(faces, view.eye);
       for (final reverse in [false, true]) {
         final edges = reverse
             ? [for (final edge in samples.reversed) (edge.$2, edge.$1)]
@@ -516,7 +491,6 @@ void _exportWorldScenes(_Export export) {
           faces,
           view.eye,
           edges,
-          material,
           'world/${view.name}, time=$time, reverse=$reverse',
         );
       }
@@ -545,7 +519,6 @@ void main() {
     expect(export.transfers, greaterThan(0));
     expect(export.positiveTransfers, greaterThan(0));
     expect(export.negativeTransfers, greaterThan(0));
-    expect(export.partitionedEdges, greaterThan(0));
     expect(export.indexedWorldEngines, greaterThan(0));
     export.output.writeln('end InvisibleWorld.DartCases\n\n#audit_qi_proofs');
     final output = io.File(
