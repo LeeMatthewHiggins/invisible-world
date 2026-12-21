@@ -291,16 +291,6 @@ mixin LessonPainting on SceneCanvas {
         if (start == null || end == null) continue;
         _contourSegment(start, end, hidden: span.count > 0);
       }
-      final midpoint = camera.project(contour.a + direction * .5, area);
-      if (midpoint != null) {
-        text(
-          'C${contour.index + 1}',
-          midpoint.dx + 7,
-          midpoint.dy - 16,
-          size: 11,
-          color: _contourColor,
-        );
-      }
     }
     final crossing = camera.project(
       probeStart + (probeEnd - probeStart) * event.t,
